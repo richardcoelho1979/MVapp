@@ -1,0 +1,6 @@
+{
+  "name": "MV LOCALS",
+  "description": "Discover Martha's Vineyard Like a Local. Digital local discovery platform for Martha's Vineyard businesses, dining, services, and island experiences.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
