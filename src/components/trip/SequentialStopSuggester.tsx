@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { getSuggestedNextStops, StopSuggestion } from '../../data/tripData';
+import { getPartnerBusinessesOnRoute, StopSuggestion } from '../../data/tripData';
 import { Language } from '../../types';
 import { 
   Plus, 
@@ -9,9 +9,8 @@ import {
   Check, 
   Compass, 
   ChevronRight, 
-  AlertCircle,
-  Clock,
-  Filter
+  Trash2,
+  ShieldCheck
 } from 'lucide-react';
 
 interface SequentialStopSuggesterProps {
@@ -19,19 +18,18 @@ interface SequentialStopSuggesterProps {
   currentStopName?: string;
   existingStopNames: string[];
   onAddStop: (suggestion: StopSuggestion) => void;
+  onRemoveStop?: (stopName: string) => void;
   language: Language;
 }
 
 const CATEGORIES = [
-  { id: 'all', labelEn: 'All Nearby', labelPt: 'Tudo Perto', icon: '✨' },
+  { id: 'all', labelEn: 'All Standard', labelPt: 'Todos Standard', icon: '✨' },
   { id: 'coffee', labelEn: 'Coffee & Bakery', labelPt: 'Café & Padaria', icon: '☕' },
-  { id: 'sights', labelEn: 'Sights & Historic', labelPt: 'Pontos Históricos', icon: '🏛️' },
-  { id: 'lunch', labelEn: 'Lunch & Seafood', labelPt: 'Almoço & Frutos do Mar', icon: '🍽️' },
-  { id: 'beach', labelEn: 'Beaches & Ocean', labelPt: 'Praias & Costa', icon: '🏖️' },
-  { id: 'icecream', labelEn: 'Ice Cream & Sweets', labelPt: 'Sorvetes & Doces', icon: '🍦' },
-  { id: 'shopping', labelEn: 'Shops & Markets', labelPt: 'Lojas & Feiras', icon: '🛍️' },
-  { id: 'brazilian', labelEn: 'Brazilian Spots', labelPt: 'Sabor Brasileiro', icon: '🇧🇷' },
-  { id: 'sunset', labelEn: 'Sunset & Dinner', labelPt: 'Pôr do Sol & Jantar', icon: '🌅' }
+  { id: 'lunch', labelEn: 'Lunch & Delis', labelPt: 'Almoço & Delis', icon: '🍽️' },
+  { id: 'shopping', labelEn: 'Shops & Markets', labelPt: 'Lojas & Mercados', icon: '🛍️' },
+  { id: 'icecream', labelEn: 'Ice Cream & Sweets', labelPt: 'Doces & Lanches', icon: '🍦' },
+  { id: 'activities', labelEn: 'Rentals & Activities', labelPt: 'Lazer & Aluguéis', icon: '⛵' },
+  { id: 'brazilian', labelEn: 'Brazilian Spots', labelPt: 'Sabor Brasileiro', icon: '🇧🇷' }
 ];
 
 export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = ({
@@ -39,42 +37,33 @@ export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = (
   currentStopName,
   existingStopNames,
   onAddStop,
+  onRemoveStop,
   language
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
   // Map category filter to keyword in stop catalog
   const categoryFilterKey = useMemo(() => {
     switch (selectedCategory) {
       case 'coffee': return 'Coffee';
-      case 'sights': return 'Historic';
       case 'lunch': return 'Lunch';
-      case 'beach': return 'Beach';
-      case 'icecream': return 'Ice Cream';
       case 'shopping': return 'Shopping';
+      case 'icecream': return 'Ice Cream';
+      case 'activities': return 'Water';
       case 'brazilian': return 'Brazilian';
-      case 'sunset': return 'Dinner';
-      default: return undefined;
+      default: return 'all';
     }
   }, [selectedCategory]);
 
+  // Standard Plan Businesses only (Free tier is excluded)
   const suggestions = useMemo(() => {
-    return getSuggestedNextStops(
+    return getPartnerBusinessesOnRoute(
       currentTown,
+      'standard',
       categoryFilterKey,
-      existingStopNames,
       8
     );
-  }, [currentTown, categoryFilterKey, existingStopNames]);
-
-  const handleAdd = (item: StopSuggestion) => {
-    setJustAddedId(item.name);
-    onAddStop(item);
-    setTimeout(() => {
-      setJustAddedId(null);
-    }, 1800);
-  };
+  }, [currentTown, categoryFilterKey]);
 
   return (
     <div 
@@ -84,24 +73,25 @@ export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = (
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🚗💨</span>
-            <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-              {language === 'PT' ? 'Próxima Parada no Seu Caminho' : 'Next Stop on Your Route'}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xl">🏪</span>
+            <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+              {language === 'PT' ? 'Outros Comércios • Plano Standard' : 'Local Businesses • Standard Plan'}
             </h3>
-            <span className="text-[10px] font-black uppercase tracking-wider bg-sky-100 text-[#0284C7] px-2.5 py-0.5 rounded-full border border-sky-200">
-              {language === 'PT' ? 'Sem Desvio Longo' : 'Zero Detours'}
+            <span className="text-[10px] font-black uppercase tracking-wider bg-sky-100 text-[#0284C7] px-2.5 py-0.5 rounded-full border border-sky-200 flex items-center gap-1">
+              <ShieldCheck className="w-3 h-3 text-[#0284C7]" />
+              {language === 'PT' ? 'Credenciados Standard' : 'Standard Partners'}
             </span>
           </div>
 
           <p className="text-xs text-slate-500 font-medium">
             {language === 'PT' 
-              ? `Sugestões ordenadas pela menor distância a partir de ${currentStopName ? `"${currentStopName}" em ` : ''}${currentTown}.`
-              : `Places ordered by closest driving distance from ${currentStopName ? `"${currentStopName}" in ` : ''}${currentTown}.`}
+              ? `Comércios parceiros do plano standard ordenados por proximidade a partir de ${currentStopName ? `"${currentStopName}" em ` : ''}${currentTown}.`
+              : `Standard partner businesses along the road ordered by closest driving proximity from ${currentStopName ? `"${currentStopName}" in ` : ''}${currentTown}.`}
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 bg-slate-50 text-slate-600 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold self-start sm:self-auto">
+        <div className="inline-flex items-center gap-1.5 bg-slate-50 text-slate-600 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold self-start sm:self-auto shrink-0">
           <MapPin className="w-3.5 h-3.5 text-[#0284C7]" />
           <span>{language === 'PT' ? 'Ponto atual:' : 'Current hub:'} <span className="text-slate-900 font-extrabold">{currentTown}</span></span>
         </div>
@@ -135,24 +125,30 @@ export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = (
           <Compass className="w-8 h-8 mx-auto text-slate-400 mb-2" />
           <p className="text-xs font-bold text-slate-700">
             {language === 'PT' 
-              ? 'Todos os locais dessa categoria já estão no seu roteiro!' 
-              : 'All places in this category are already in your itinerary!'}
+              ? 'Nenhum comércio do plano standard nesta categoria por perto.' 
+              : 'No standard partner businesses in this category nearby.'}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
-            {language === 'PT' ? 'Escolha outra categoria acima para continuar.' : 'Select another category above.'}
+            {language === 'PT' ? 'Escolha outra categoria acima para explorar.' : 'Select another category above to explore.'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {suggestions.map(item => {
-            const isJustAdded = justAddedId === item.name;
+            const isAdded = existingStopNames.some(
+              (name) => name.toLowerCase() === item.name.toLowerCase()
+            );
             const isVeryClose = item.drivingMinutes <= 6;
             const isMedium = item.drivingMinutes > 6 && item.drivingMinutes <= 16;
 
             return (
               <div
                 key={item.name}
-                className="group relative bg-white rounded-2xl border border-slate-200 hover:border-sky-300 hover:shadow-md transition-all p-3 flex flex-col justify-between overflow-hidden"
+                className={`group relative rounded-2xl border transition-all p-3 flex flex-col justify-between overflow-hidden ${
+                  isAdded
+                    ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-400/40 shadow-xs'
+                    : 'bg-white border-slate-200 hover:border-sky-300 hover:shadow-md'
+                }`}
               >
                 <div className="space-y-2">
                   {/* Photo & Badge */}
@@ -169,6 +165,11 @@ export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = (
                     <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                       <span>{item.categoryIcon}</span>
                       <span className="truncate max-w-[100px]">{item.category}</span>
+                    </div>
+
+                    {/* Standard Badge */}
+                    <div className="absolute top-2 right-2 bg-sky-600 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-md shadow-xs">
+                      STANDARD
                     </div>
 
                     {/* Proximity Pill */}
@@ -207,30 +208,36 @@ export const SequentialStopSuggester: React.FC<SequentialStopSuggesterProps> = (
                   </div>
                 </div>
 
-                {/* Add to Itinerary Button */}
+                {/* Add / Added / Remove Buttons */}
                 <div className="pt-3 mt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => handleAdd(item)}
-                    disabled={isJustAdded}
-                    className={`w-full py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      isJustAdded
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-sky-50 hover:bg-[#0284C7] text-[#0284C7] hover:text-white active:scale-98'
-                    }`}
-                  >
-                    {isJustAdded ? (
-                      <>
-                        <Check className="w-4 h-4 stroke-[3]" />
-                        <span>{language === 'PT' ? 'Adicionado!' : 'Added to Route!'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4 stroke-[3]" />
-                        <span>{language === 'PT' ? '+ Adicionar na Sequência' : '+ Add Next on Route'}</span>
-                      </>
-                    )}
-                  </button>
+                  {isAdded ? (
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-100/90 text-emerald-800 border border-emerald-300 text-xs font-black flex items-center justify-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 stroke-[3] text-emerald-600" />
+                        <span>{language === 'PT' ? 'Adicionado' : 'Added to Route'}</span>
+                      </div>
+                      {onRemoveStop && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveStop(item.name)}
+                          className="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+                          title={language === 'PT' ? 'Remover do roteiro' : 'Remove from route'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{language === 'PT' ? 'Remover' : 'Remove'}</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onAddStop(item)}
+                      className="w-full py-2 px-3 rounded-xl bg-sky-50 hover:bg-[#0284C7] text-[#0284C7] hover:text-white active:scale-98 text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4 stroke-[3]" />
+                      <span>{language === 'PT' ? '+ Adicionar na Sequência' : '+ Add Next on Route'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );

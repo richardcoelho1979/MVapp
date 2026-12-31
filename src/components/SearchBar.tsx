@@ -21,14 +21,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ showSuggestions = true, au
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (localQuery.trim()) {
-      recordSearch(localQuery.trim());
+      recordSearch(localQuery.trim(), language);
       quickSearch(localQuery.trim());
     }
   };
 
   const handleSelectPopular = (term: string) => {
     setLocalQuery(term);
-    recordSearch(term);
+    recordSearch(term, language);
     quickSearch(term);
   };
 

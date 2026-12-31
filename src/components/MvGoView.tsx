@@ -237,8 +237,8 @@ export const MvGoView: React.FC = () => {
               <span>{language === 'PT' ? 'Motoristas locais da ilha' : 'Island-based local drivers'}</span>
             </span>
             <span className="inline-flex items-center gap-1 bg-white/10 px-2.5 py-1 rounded-lg border border-white/15">
-              <DollarSign className="w-3.5 h-3.5 text-amber-300" />
-              <span>{language === 'PT' ? '100% da tarifa para o motorista' : '100% fare kept by drivers'}</span>
+              <Clock className="w-3.5 h-3.5 text-sky-300" />
+              <span>{language === 'PT' ? 'Viagens sob demanda e agendadas' : 'On-demand & scheduled rides'}</span>
             </span>
           </div>
         </div>
@@ -661,7 +661,7 @@ export const MvGoView: React.FC = () => {
               {rideMode === 'now' ? (
                 <>
                   <Navigation className="w-5 h-5" />
-                  <span>{t.requestRideBtn} • {currentCategoryObj.name}</span>
+                  <span>{t.requestRideBtn} • {language === 'PT' ? currentCategoryObj.namePt : currentCategoryObj.name}</span>
                 </>
               ) : (
                 <>
@@ -960,7 +960,7 @@ export const MvGoView: React.FC = () => {
                 <div>• <strong>{language === 'PT' ? 'Verificação de Habilitação:' : 'License Verification:'}</strong> {language === 'PT' ? 'Upload seguro de CNH de Massachusetts e inspeção veicular.' : 'Secure Massachusetts driver’s license & vehicle inspection upload.'}</div>
                 <div>• <strong>{language === 'PT' ? 'Registro Veicular:' : 'Vehicle Registry:'}</strong> {language === 'PT' ? 'Standard, SUV, Luxo, Van ou Moto.' : 'Standard, SUV, Luxury, Van or Motorcycle.'}</div>
                 <div>• <strong>{language === 'PT' ? 'Controle de Disponibilidade:' : 'Availability Control:'}</strong> {language === 'PT' ? 'Fique online/offline quando quiser, aceite ou rejeite corridas.' : 'Go online/offline anytime, accept or reject ride requests.'}</div>
-                <div>• <strong>{language === 'PT' ? 'Ganhos 100% Retidos:' : '100% Retained Earnings:'}</strong> {language === 'PT' ? 'Acompanhe seus rendimentos integrais sem desconto percentual.' : 'Track full earnings without corporate percentage cuts.'}</div>
+                <div>• <strong>{language === 'PT' ? 'Ganhos Diretos:' : 'Direct Earnings:'}</strong> {language === 'PT' ? 'Acompanhe seus rendimentos e viagens com total transparência.' : 'Track full driver earnings with transparent island operations.'}</div>
               </div>
             </div>
 
@@ -1005,8 +1005,8 @@ export const MvGoView: React.FC = () => {
 
               <div className="p-2 bg-emerald-50 rounded-lg border border-emerald-200 text-[11px] font-semibold text-emerald-800">
                 {language === 'PT'
-                  ? '✓ Modelo de Assinatura Fixa: Você recebe 100% dos pagamentos dos passageiros diretamente.'
-                  : '✓ Flat Monthly Subscription: You receive 100% of all passenger payments directly.'}
+                  ? '✓ Modelo com Assinatura Fixa: Pagamentos transparentes e conexão direta com passageiros.'
+                  : '✓ Flat Monthly Subscription Model: Transparent rates and direct local connection.'}
               </div>
             </div>
 

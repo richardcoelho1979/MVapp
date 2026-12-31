@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "MV LOCALS — Martha’s Vineyard",
+  "short_name": "MV LOCALS",
+  "description": "Discover Martha’s Vineyard like a local. Explore businesses, dining, trades, rides, and island guides.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F8F9FA",
+  "theme_color": "#0284C7",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": ["travel", "lifestyle", "navigation", "food"]
+}

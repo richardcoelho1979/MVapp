@@ -28,7 +28,7 @@ import {
   Check
 } from 'lucide-react';
 
-const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyDGyJa6IfmcqWR3fwcU2HePn3OBCzbn5_8';
+const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
 
 export const GoogleMapView: React.FC = () => {
   const {

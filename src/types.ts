@@ -228,7 +228,7 @@ export interface MvGoDriver {
   vehicleColor: string;
   isOnline: boolean;
   isAvailableNow: boolean;
-  subscriptionActive: boolean; // 100% fare retention model
+  subscriptionActive: boolean; // Driver partnership model
   licenseVerified: boolean;
   islandResidentSince: string;
 }

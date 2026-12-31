@@ -17,6 +17,8 @@ interface InteractiveRouteMapProps {
   language: Language;
   onAddStopToRoute?: (poi: { name: string; town: string; category: string; address: string; notes: string; imageUrl: string }) => void;
   fullGoogleMapsRouteUrl?: string;
+  userLocationTown?: string;
+  isLiveLocationActive?: boolean;
 }
 
 // Canonical town coordinates on a 600x380 SVG canvas representing Martha's Vineyard
@@ -87,9 +89,15 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
   stops,
   language,
   onAddStopToRoute,
-  fullGoogleMapsRouteUrl
+  fullGoogleMapsRouteUrl,
+  userLocationTown,
+  isLiveLocationActive
 }) => {
   const [selectedPoi, setSelectedPoi] = useState<typeof MIDWAY_POIS[0] | null>(null);
+
+  // Tourist Real-time / Starting Location
+  const originTownKey = normalizeTownKey(userLocationTown || stops[0]?.town || 'vineyard-haven');
+  const touristCoords = TOWN_COORDINATES[originTownKey] || TOWN_COORDINATES['vineyard-haven'];
 
   // Map stop coordinates
   const stopPoints = stops.map((stop, idx) => {
@@ -317,18 +325,92 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
               </text>
             </g>
           ))}
+
+          {/* 🧭 TOURIST REAL-TIME LOCATION INDICATOR WITH POINTER ARROW */}
+          <g id="tourist-real-time-location-marker" className="transition-all">
+            {/* Radar wave animation */}
+            <circle 
+              cx={touristCoords.x} 
+              cy={touristCoords.y} 
+              r="22" 
+              fill="#10b981" 
+              opacity="0.3" 
+              className="animate-ping" 
+            />
+            {/* Outer halo */}
+            <circle 
+              cx={touristCoords.x} 
+              cy={touristCoords.y} 
+              r="12" 
+              fill="#059669" 
+              stroke="#ffffff" 
+              strokeWidth="2.5" 
+            />
+            {/* Center dot */}
+            <circle 
+              cx={touristCoords.x} 
+              cy={touristCoords.y} 
+              r="4" 
+              fill="#ffffff" 
+            />
+
+            {/* Bouncing pointer arrow pointing down to tourist's location */}
+            <g 
+              className="animate-bounce" 
+              style={{ animationDuration: '1.2s' }}
+            >
+              {/* Badge label background */}
+              <rect
+                x={touristCoords.x - 62}
+                y={touristCoords.y - 48}
+                width="124"
+                height="24"
+                rx="12"
+                fill="#059669"
+                stroke="#ffffff"
+                strokeWidth="2"
+                filter="url(#routeGlow)"
+              />
+              {/* Badge text */}
+              <text
+                x={touristCoords.x}
+                y={touristCoords.y - 32}
+                textAnchor="middle"
+                fill="#ffffff"
+                fontSize="9.5"
+                fontWeight="900"
+                letterSpacing="0.2"
+              >
+                {language === 'PT' ? '📍 VOCÊ ESTÁ AQUI' : '📍 YOU ARE HERE'}
+              </text>
+              {/* Arrow pointing down */}
+              <path
+                d={`M ${touristCoords.x - 8} ${touristCoords.y - 24} L ${touristCoords.x + 8} ${touristCoords.y - 24} L ${touristCoords.x} ${touristCoords.y - 12} Z`}
+                fill="#059669"
+                stroke="#ffffff"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+            </g>
+          </g>
         </svg>
 
         {/* Legend Overlay at bottom */}
-        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-950/80 backdrop-blur-md rounded-xl text-[10px] text-slate-300 border border-slate-800 flex-wrap">
-          <div className="flex items-center gap-3">
+        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-950/85 backdrop-blur-md rounded-xl text-[10px] text-slate-300 border border-slate-800 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block ring-2 ring-emerald-300 animate-pulse" />
+              <span className="font-bold text-emerald-300">
+                {language === 'PT' ? 'Seta: Localização do Turista (Tempo Real)' : 'Arrow: Tourist Live Location'}
+              </span>
+            </span>
             <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block" />
               <span>{language === 'PT' ? 'Suas Paradas' : 'Your Stops'}</span>
             </span>
             <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />
-              <span>{language === 'PT' ? 'Pontos no Caminho (Clique para Ver)' : 'Midway POIs (Click to inspect)'}</span>
+              <span>{language === 'PT' ? 'Pontos no Caminho' : 'Midway POIs'}</span>
             </span>
           </div>
           <span className="text-slate-400">

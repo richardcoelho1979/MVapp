@@ -1,6 +1,50 @@
 import { Language } from '../types';
 
-const SEARCH_STATS_STORAGE_KEY = 'mv_locals_search_frequencies_v2';
+const SEARCH_STATS_PREFIX = 'mv_locals_search_frequencies_v4_';
+
+// Canonical search items with localized names
+const CANONICAL_POPULAR_SEARCHES: Record<string, Record<Language, string>> = {
+  brazilian_food: {
+    EN: 'Brazilian Food',
+    PT: 'Comida brasileira',
+    ES: 'Comida Brasileña',
+    FR: 'Nourriture Brésilienne',
+    DE: 'Brasilianisches Essen',
+    IT: 'Cibo Brasiliano'
+  },
+  plumber: {
+    EN: 'Plumber',
+    PT: 'Encanador',
+    ES: 'Plomero',
+    FR: 'Plombier',
+    DE: 'Klempner',
+    IT: 'Idraulico'
+  },
+  electrician: {
+    EN: 'Electrician',
+    PT: 'Eletricista',
+    ES: 'Electricista',
+    FR: 'Électricien',
+    DE: 'Elektriker',
+    IT: 'Elettricista'
+  },
+  handyman: {
+    EN: 'Handyman Repairs',
+    PT: 'Marido de Aluguel',
+    ES: 'Marido de Alquiler / Handyman',
+    FR: 'Réparations & Bricolage',
+    DE: 'Handwerker / Reparaturen',
+    IT: 'Tuttofare / Riparazioni'
+  },
+  auto_repair: {
+    EN: 'Auto Repair & Tires',
+    PT: 'Mecânico & Pneu',
+    ES: 'Mecánico y Llantas',
+    FR: 'Mécanicien & Pneus',
+    DE: 'Autowerkstatt & Reifen',
+    IT: 'Meccanico & Gomme'
+  }
+};
 
 // Starter frequency counts to ensure the top 5 are immediately relevant to locals and island life
 const DEFAULT_POPULAR_SEARCHES_BY_LANG: Record<Language, string[]> = {
@@ -50,9 +94,12 @@ const DEFAULT_POPULAR_SEARCHES_BY_LANG: Record<Language, string[]> = {
 
 export function getPopularSearches(lang: Language): string[] {
   try {
-    const raw = localStorage.getItem(SEARCH_STATS_STORAGE_KEY);
+    const storageKey = `${SEARCH_STATS_PREFIX}${lang}`;
+    const raw = localStorage.getItem(storageKey);
+    const defaults = DEFAULT_POPULAR_SEARCHES_BY_LANG[lang] || DEFAULT_POPULAR_SEARCHES_BY_LANG.EN;
+
     if (!raw) {
-      return DEFAULT_POPULAR_SEARCHES_BY_LANG[lang] || DEFAULT_POPULAR_SEARCHES_BY_LANG.EN;
+      return defaults;
     }
     const parsed: Record<string, number> = JSON.parse(raw);
     const sorted = Object.entries(parsed)
@@ -61,7 +108,6 @@ export function getPopularSearches(lang: Language): string[] {
       .map(([term]) => term);
 
     if (sorted.length < 5) {
-      const defaults = DEFAULT_POPULAR_SEARCHES_BY_LANG[lang] || DEFAULT_POPULAR_SEARCHES_BY_LANG.EN;
       const combined = Array.from(new Set([...sorted, ...defaults]));
       return combined.slice(0, 5);
     }
@@ -72,24 +118,22 @@ export function getPopularSearches(lang: Language): string[] {
   }
 }
 
-export function recordSearch(term: string) {
+export function recordSearch(term: string, currentLang: Language = 'EN') {
   if (!term || term.trim().length < 2) return;
   const normalized = term.trim();
   const formatted = normalized.charAt(0).toUpperCase() + normalized.slice(1);
 
   try {
-    const raw = localStorage.getItem(SEARCH_STATS_STORAGE_KEY);
+    const storageKey = `${SEARCH_STATS_PREFIX}${currentLang}`;
+    const raw = localStorage.getItem(storageKey);
     const stats: Record<string, number> = raw ? JSON.parse(raw) : {};
 
-    // Seed defaults if empty
+    // Seed defaults for this language if empty
     if (Object.keys(stats).length === 0) {
-      stats['Comida brasileira'] = 28;
-      stats['Encanador'] = 24;
-      stats['Eletricista'] = 22;
-      stats['Marido de Aluguel'] = 19;
-      stats['Mecânico & Pneu'] = 17;
-      stats['Posto de Gasolina'] = 15;
-      stats['Aeroporto'] = 13;
+      const defaults = DEFAULT_POPULAR_SEARCHES_BY_LANG[currentLang] || DEFAULT_POPULAR_SEARCHES_BY_LANG.EN;
+      defaults.forEach((defTerm, idx) => {
+        stats[defTerm] = 30 - idx * 3;
+      });
     }
 
     // Find existing with case-insensitive match
@@ -100,8 +144,9 @@ export function recordSearch(term: string) {
       stats[formatted] = 1;
     }
 
-    localStorage.setItem(SEARCH_STATS_STORAGE_KEY, JSON.stringify(stats));
+    localStorage.setItem(storageKey, JSON.stringify(stats));
   } catch (e) {
     console.error('Failed to record search', e);
   }
 }
+

@@ -16,8 +16,8 @@ import {
   normalizeTownKey,
   StopSuggestion
 } from '../data/tripData';
-import { RoadTripLegConnector } from './trip/RoadTripLegConnector';
 import { SequentialStopSuggester } from './trip/SequentialStopSuggester';
+import { PremiumPartnersRouteSection } from './trip/PremiumPartnersRouteSection';
 import { CuratedRoadTripsList } from './trip/CuratedRoadTripsList';
 import { InteractiveRouteMap } from './trip/InteractiveRouteMap';
 import { MidRouteStopModal } from './trip/MidRouteStopModal';
@@ -49,9 +49,15 @@ import {
   Route,
   Radio,
   Search,
+  LocateFixed,
   UtensilsCrossed,
   Coffee,
-  Waves
+  Waves,
+  History,
+  XCircle,
+  Edit3,
+  X,
+  RotateCcw
 } from 'lucide-react';
 
 const STARTING_TOWN_HUBS = [
@@ -152,6 +158,9 @@ export const TripPlannerView: React.FC = () => {
     setActiveTab, 
     currentTrip, 
     setCurrentTrip, 
+    savedTrips,
+    deleteTripFromCollection,
+    loadTripForEditing,
     saveTripToCollection,
     startTripExecution,
     requestMvGoRideForStop 
@@ -160,7 +169,6 @@ export const TripPlannerView: React.FC = () => {
   // Mode: 'planner' (form), 'itinerary' (results), 'active' (in-progress trip)
   const [viewMode, setViewMode] = useState<'planner' | 'itinerary' | 'active'>(() => {
     if (currentTrip?.status === 'in_progress') return 'active';
-    if (currentTrip && currentTrip.stops.length > 0) return 'itinerary';
     return 'planner';
   });
 
@@ -200,8 +208,16 @@ export const TripPlannerView: React.FC = () => {
   // Active Stop Tracking
   const [activeStopIndex, setActiveStopIndex] = useState<number>(currentTrip?.activeStopIndex || 0);
 
-  // UI Modals
+  // UI Modals & Add Stop States
   const [showAddStopModal, setShowAddStopModal] = useState<boolean>(false);
+  const [addStopTargetIndex, setAddStopTargetIndex] = useState<number>(0);
+  const [addStopActiveTab, setAddStopActiveTab] = useState<'catalog' | 'custom'>('catalog');
+  const [addStopSearchQuery, setAddStopSearchQuery] = useState<string>('');
+  const [addStopCategoryFilter, setAddStopCategoryFilter] = useState<string>('all');
+  const [showOriginModal, setShowOriginModal] = useState<boolean>(false);
+  const [customOriginInput, setCustomOriginInput] = useState<string>('');
+  const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
+  const [showCancelConfirmModal, setShowCancelConfirmModal] = useState<boolean>(false);
   const [showDirectionsModal, setShowDirectionsModal] = useState<TripStop | null>(null);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<boolean>(false);
   const [editingTimeStopId, setEditingTimeStopId] = useState<string | null>(null);
@@ -210,6 +226,34 @@ export const TripPlannerView: React.FC = () => {
   const [newStopTown, setNewStopTown] = useState<string>('Edgartown');
   const [newStopTime, setNewStopTime] = useState<string>('4:00 PM');
   const [showMapPreview, setShowMapPreview] = useState<boolean>(true);
+  const [showSaveAnotherDayModal, setShowSaveAnotherDayModal] = useState<boolean>(false);
+  const [showNavigationAppsModal, setShowNavigationAppsModal] = useState<boolean>(false);
+  const [scheduleTripDate, setScheduleTripDate] = useState<string>('');
+  const [scheduleTripTitle, setScheduleTripTitle] = useState<string>('');
+
+  // Helper to open Add Stop modal at a target position
+  const handleOpenAddStopModal = (insertIndex?: number) => {
+    const targetIdx = typeof insertIndex === 'number' ? insertIndex : (currentTrip?.stops.length || 0);
+    setAddStopTargetIndex(targetIdx);
+    setAddStopSearchQuery('');
+    setAddStopCategoryFilter('all');
+    setShowAddStopModal(true);
+  };
+
+  // Cancel in-progress trip handler
+  const handleCancelActiveTrip = () => {
+    if (!currentTrip) return;
+    const updated: TripPlan = {
+      ...currentTrip,
+      status: 'planning',
+      activeStopIndex: 0,
+      updatedAt: new Date().toISOString()
+    };
+    setCurrentTrip(updated);
+    saveTripToCollection(updated);
+    setViewMode('itinerary');
+    setShowCancelConfirmModal(false);
+  };
 
   // Calculate driving stats between consecutive stops
   const totalDriveStats = useMemo(() => {
@@ -254,6 +298,26 @@ export const TripPlannerView: React.FC = () => {
       return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&waypoints=${waypoints}&travelmode=driving`;
     }
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
+  }, [currentTrip]);
+
+  // Generate Apple Maps route link (first stop or destination)
+  const appleMapsRouteUrl = useMemo(() => {
+    if (!currentTrip || currentTrip.stops.length === 0) return '#';
+    const target = currentTrip.stops[0];
+    const destination = encodeURIComponent(
+      target.address || `${target.name}, ${target.town}, Martha's Vineyard, MA`
+    );
+    return `https://maps.apple.com/?daddr=${destination}&dirflg=d`;
+  }, [currentTrip]);
+
+  // Generate Waze route link
+  const wazeRouteUrl = useMemo(() => {
+    if (!currentTrip || currentTrip.stops.length === 0) return '#';
+    const target = currentTrip.stops[0];
+    const destination = encodeURIComponent(
+      target.address || `${target.name}, ${target.town}, Martha's Vineyard, MA`
+    );
+    return `https://waze.com/ul?q=${destination}&navigate=yes`;
   }, [currentTrip]);
 
   // Names of stops already in current itinerary
@@ -403,31 +467,65 @@ export const TripPlannerView: React.FC = () => {
     setEditingTimeStopId(null);
   };
 
-  // Add Custom Stop
+  // Filtered Catalog Stops for Instant Search in Add Stop Modal
+  const filteredCatalogStops = useMemo(() => {
+    return SAMPLE_STOP_CATALOG.filter(item => {
+      const q = addStopSearchQuery.toLowerCase().trim();
+      const matchesQuery = !q || 
+        item.name.toLowerCase().includes(q) ||
+        item.town.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        (item.notes && item.notes.toLowerCase().includes(q));
+      
+      const cat = addStopCategoryFilter;
+      const matchesCategory = cat === 'all' || 
+        (cat === 'beaches' && (item.category.toLowerCase().includes('beach') || item.category.toLowerCase().includes('coastal'))) ||
+        (cat === 'coffee' && (item.category.toLowerCase().includes('coffee') || item.category.toLowerCase().includes('bakery'))) ||
+        (cat === 'dining' && (item.category.toLowerCase().includes('restaurant') || item.category.toLowerCase().includes('dining') || item.category.toLowerCase().includes('seafood'))) ||
+        (cat === 'historic' && (item.category.toLowerCase().includes('historic') || item.category.toLowerCase().includes('culture') || item.category.toLowerCase().includes('scenic'))) ||
+        (cat === 'ice_cream' && (item.category.toLowerCase().includes('ice cream') || item.category.toLowerCase().includes('dessert'))) ||
+        (cat === 'brazilian' && item.category.toLowerCase().includes('brazilian'));
+
+      return matchesQuery && matchesCategory;
+    });
+  }, [addStopSearchQuery, addStopCategoryFilter]);
+
+  // Pick Catalog Stop (1-Click Add)
+  const handlePickCatalogStop = (item: typeof SAMPLE_STOP_CATALOG[0]) => {
+    handleInsertStopAt({
+      name: item.name,
+      category: item.category,
+      categoryIcon: item.categoryIcon,
+      town: item.town,
+      address: item.address,
+      imageUrl: item.imageUrl,
+      phone: item.phone,
+      website: item.website,
+      time: '12:00 PM',
+      notes: item.notes,
+      isDemoData: true
+    }, addStopTargetIndex);
+    setShowAddStopModal(false);
+  };
+
+  // Add Custom Stop Form Submission
   const handleAddStopSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentTrip || !newStopName.trim()) return;
+    if (!newStopName.trim()) return;
 
-    const newStop: TripStop = {
-      id: `custom-stop-${Date.now()}`,
-      time: newStopTime,
+    handleInsertStopAt({
       name: newStopName.trim(),
       category: newStopCategory,
+      categoryIcon: '📍',
       town: newStopTown,
-      address: `${newStopName.trim()}, ${newStopTown}, MA`,
+      address: `${newStopName.trim()}, ${newStopTown}, Martha’s Vineyard, MA`,
       imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
-      isCompleted: false,
+      time: newStopTime || '12:00 PM',
+      notes: '',
       isCustom: true,
       isDemoData: true
-    };
+    }, addStopTargetIndex);
 
-    const updatedTrip = {
-      ...currentTrip,
-      stops: [...currentTrip.stops, newStop]
-    };
-
-    setCurrentTrip(updatedTrip);
-    saveTripToCollection(updatedTrip);
     setShowAddStopModal(false);
     setNewStopName('');
   };
@@ -796,6 +894,21 @@ export const TripPlannerView: React.FC = () => {
     saveTripToCollection(updatedTrip);
   };
 
+  // Remove Stop by Name (used by Premium and Standard Partner showcases)
+  const handleRemoveStopByName = (stopName: string) => {
+    if (!currentTrip) return;
+    const updatedStops = currentTrip.stops.filter(
+      (s) => s.name.toLowerCase() !== stopName.toLowerCase()
+    );
+    const updatedTrip: TripPlan = {
+      ...currentTrip,
+      stops: updatedStops,
+      updatedAt: new Date().toISOString()
+    };
+    setCurrentTrip(updatedTrip);
+    saveTripToCollection(updatedTrip);
+  };
+
   // Trigger Save Notification
   const handleSaveTripManual = () => {
     if (!currentTrip) return;
@@ -804,10 +917,102 @@ export const TripPlannerView: React.FC = () => {
     setTimeout(() => setSaveSuccessNotice(false), 3000);
   };
 
+  // Open "Save for another day" modal
+  const handleOpenSaveAnotherDay = () => {
+    if (!currentTrip) return;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const yyyy = tomorrow.getFullYear();
+    const mm = String(tomorrow.getMonth() + 1).padStart(2, '0');
+    const dd = String(tomorrow.getDate()).padStart(2, '0');
+    const defaultDate = `${yyyy}-${mm}-${dd}`;
+    setScheduleTripDate(defaultDate);
+    
+    const proposedTitle = language === 'PT'
+      ? `${mm}/${dd}/${yyyy} — Roteiro Cênico por Martha’s Vineyard`
+      : `${mm}/${dd}/${yyyy} — Martha’s Vineyard Scenic Trip`;
+    setScheduleTripTitle(proposedTitle);
+    setShowSaveAnotherDayModal(true);
+  };
+
+  // Confirm "Save for another day"
+  const handleConfirmSaveAnotherDay = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!currentTrip) return;
+
+    const parts = scheduleTripDate.split('-');
+    let formattedDisplayDate = scheduleTripDate;
+    if (parts.length === 3) {
+      const [y, m, d] = parts;
+      formattedDisplayDate = `${m}/${d}/${y}`;
+    }
+
+    const finalTitle = scheduleTripTitle.trim() || (
+      language === 'PT'
+        ? `${formattedDisplayDate} — Roteiro em Martha’s Vineyard`
+        : `${formattedDisplayDate} — Martha’s Vineyard Trip`
+    );
+
+    const updatedTrip: TripPlan = {
+      ...currentTrip,
+      id: `trip-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      title: finalTitle,
+      dateSubtitle: language === 'PT' 
+        ? `Agendado para ${formattedDisplayDate} • Roteiro Cênico`
+        : `Scheduled for ${formattedDisplayDate} • Curated Local Itinerary`,
+      status: 'planning',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    saveTripToCollection(updatedTrip);
+    setCurrentTrip(updatedTrip);
+    setShowSaveAnotherDayModal(false);
+    setSaveSuccessNotice(true);
+    setTimeout(() => setSaveSuccessNotice(false), 3500);
+  };
+
+  // Scroll smoothly to Official Partners section
+  const handleScrollToOfficialPartners = () => {
+    const el = document.getElementById('official-partners-section') || document.getElementById('premium-partners-route-section') || document.getElementById('sequential-stop-suggester-panel');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.add('ring-4', 'ring-amber-400');
+      setTimeout(() => {
+        el.classList.remove('ring-4', 'ring-amber-400');
+      }, 2500);
+    }
+  };
+
   const completedCount = currentTrip?.stops.filter(s => s.isCompleted).length || 0;
   const totalStops = currentTrip?.stops.length || 0;
   const currentStop = currentTrip?.stops[activeStopIndex] || currentTrip?.stops.find(s => !s.isCompleted);
   const nextStop = currentTrip?.stops.find((s, idx) => idx > activeStopIndex && !s.isCompleted);
+
+  const getDisplayTripTitle = (trip: TripPlan | null | undefined, lang: string) => {
+    if (!trip || !trip.title) return lang === 'PT' ? 'Meu Roteiro' : 'My Route';
+    const raw = trip.title.trim();
+    const lower = raw.toLowerCase();
+    if (
+      lower.includes('monday') ||
+      lower.includes('tuesday') ||
+      lower.includes('wednesday') ||
+      lower.includes('thursday') ||
+      lower.includes('friday') ||
+      lower.includes('saturday') ||
+      lower.includes('sunday') ||
+      lower === 'my mv trip' ||
+      lower === 'meu roteiro' ||
+      lower === 'my route' ||
+      lower.includes('martha’s vineyard') ||
+      lower.includes('marthas vineyard') ||
+      lower.includes('montando seu roteiro') ||
+      lower.includes('building your trip')
+    ) {
+      return lang === 'PT' ? 'Meu Roteiro' : 'My Route';
+    }
+    return raw;
+  };
 
   return (
     <div className="pb-28 max-w-4xl mx-auto px-4 sm:px-6 pt-2 space-y-6" id="trip-planner-main-view">
@@ -834,37 +1039,71 @@ export const TripPlannerView: React.FC = () => {
                 {t.demoDataBadge}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {viewMode === 'planner' && (language === 'PT' ? 'Planejar Minha Viagem' : 'Plan My Trip')}
-              {viewMode === 'itinerary' && (currentTrip?.title || 'MY MV TRIP')}
-              {viewMode === 'active' && (language === 'PT' ? 'MINHA VIAGEM — EM ANDAMENTO' : 'MY TRIP — IN PROGRESS')}
-            </h1>
+            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+              <button
+                type="button"
+                id="header-phrase-plan-my-trip-btn"
+                onClick={() => setViewMode('planner')}
+                className="text-left font-black tracking-tight transition-all cursor-pointer rounded-lg flex items-center gap-1.5 text-xl sm:text-2xl text-slate-900 hover:text-[#0284C7]"
+                title={language === 'PT' ? 'Clique para ir para Plan My Trip' : 'Click to go to Plan My Trip'}
+              >
+                <span>Plan My Trip</span>
+              </button>
+              {viewMode === 'active' && (
+                <>
+                  <span className="text-slate-300 font-bold">/</span>
+                  <h1 className="text-lg sm:text-2xl font-black text-emerald-700 tracking-tight truncate">
+                    {language === 'PT' ? 'EM ANDAMENTO' : 'IN PROGRESS'}
+                  </h1>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Header Action Badges */}
-        <div className="flex items-center gap-2">
-          {viewMode !== 'planner' && (
-            <button
-              type="button"
-              id="trip-edit-plan-btn"
-              onClick={() => setViewMode('planner')}
-              className="text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition-all"
-            >
-              {language === 'PT' ? 'Editar Preferências' : 'Edit Plan'}
-            </button>
-          )}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Trip History Button (Always Accessible) */}
+          <button
+            type="button"
+            id="trip-history-btn"
+            onClick={() => setShowHistoryModal(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-xl transition-all cursor-pointer border border-slate-200/60"
+            title={language === 'PT' ? 'Ver Histórico de Viagens' : 'View Trip History'}
+          >
+            <History className="w-3.5 h-3.5 text-[#0284C7]" />
+            <span className="hidden sm:inline">{language === 'PT' ? 'Histórico de Trips' : 'Trip History'}</span>
+            <span className="sm:hidden">{language === 'PT' ? 'Histórico' : 'History'}</span>
+            {savedTrips.length > 0 && (
+              <span className="bg-[#0284C7] text-white text-[10px] font-black px-1.5 py-0.5 rounded-full min-w-4 text-center leading-none">
+                {savedTrips.length}
+              </span>
+            )}
+          </button>
 
-          {currentTrip && viewMode === 'itinerary' && (
-            <button
-              type="button"
-              id="trip-save-manual-btn"
-              onClick={handleSaveTripManual}
-              className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#0284C7] hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl transition-all shadow-xs"
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              <span>{language === 'PT' ? 'Salvar' : 'Save'}</span>
-            </button>
+          {/* Active Mode: Edit / Add Stops & Cancel buttons right next to header */}
+          {viewMode === 'active' && (
+            <>
+              <button
+                type="button"
+                id="trip-header-add-stops-btn"
+                onClick={() => setShowAddStopModal(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#0284C7] hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{language === 'PT' ? 'Editar / + Paradas' : 'Edit / + Stops'}</span>
+              </button>
+
+              <button
+                type="button"
+                id="trip-header-cancel-btn"
+                onClick={() => setShowCancelConfirmModal(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                <span>{language === 'PT' ? 'Cancelar' : 'Cancel'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -892,6 +1131,39 @@ export const TripPlannerView: React.FC = () => {
       {viewMode === 'planner' && (
         <div className="space-y-6 animate-fadeIn" id="trip-planner-form-section">
           
+          {/* Top My Route (Meu Roteiro) Navigation Bar right above the tabs */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-gradient-to-r from-sky-50 via-white to-sky-50/60 p-3.5 rounded-2xl border-2 border-[#0284C7]/25 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#0284C7]/15 text-[#0284C7] flex items-center justify-center shrink-0">
+                <Route className="w-4 h-4 text-[#0284C7]" />
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#0284C7]">
+                  {language === 'PT' ? 'Navegação de Rota' : 'Route Navigation'}
+                </span>
+                <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  {language === 'PT' ? 'Visualizar ou Executar Meu Roteiro' : 'View or Execute My Route'}
+                </h2>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="top-quadrinho-my-route-btn"
+              onClick={() => setViewMode('itinerary')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black bg-[#0284C7] hover:bg-sky-700 text-white shadow-md ring-2 ring-sky-400/60 hover:ring-sky-500 transition-all cursor-pointer active:scale-98 animate-pulse"
+              title={language === 'PT' ? 'Personalizar e Visualizar Meu Roteiro' : 'Customize & View My Route'}
+            >
+              <Route className="w-4 h-4 text-sky-200" />
+              <span>Customize My Route</span>
+              {currentTrip && currentTrip.stops.length > 0 && (
+                <span className="bg-white text-[#0284C7] text-[10px] font-black px-2 py-0.5 rounded-full shadow-2xs">
+                  {currentTrip.stops.length} {language === 'PT' ? 'paradas' : 'stops'}
+                </span>
+              )}
+            </button>
+          </div>
+
           {/* Sub-Tabs: Sequential Road Trip / Curated 1-Click / General Preferences */}
           <div className="bg-slate-100 p-1.5 rounded-2xl border border-slate-200 flex items-center gap-1">
             <button
@@ -1368,6 +1640,15 @@ export const TripPlannerView: React.FC = () => {
                   )}
                 </div>
               </div>
+
+              {/* ⭐ FEATURED PREMIUM ROUTE PARTNERS IN PLANNER */}
+              <PremiumPartnersRouteSection
+                currentTown={selectedStartingTown}
+                existingStopNames={existingStopNames}
+                onAddStop={handleAddSuggestionStop}
+                onRemoveStop={handleRemoveStopByName}
+                language={language}
+              />
             </div>
           )}
 
@@ -1617,24 +1898,56 @@ export const TripPlannerView: React.FC = () => {
           {viewMode === 'active' && (
             <div 
               id="active-trip-status-card"
-              className="bg-gradient-to-br from-slate-900 via-sky-950 to-[#0369A1] rounded-3xl p-5 text-white shadow-lg border border-slate-800 space-y-4"
+              className="bg-gradient-to-br from-slate-900 via-sky-950 to-[#0369A1] rounded-3xl p-4 sm:p-5 text-white shadow-lg border border-slate-800 space-y-4"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-emerald-400 animate-ping" />
+                  <div className="w-3 h-3 rounded-full bg-emerald-400 animate-ping shrink-0" />
                   <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-300">
                     {t.myTripInProgress}
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  id="exit-active-mode-btn"
-                  onClick={() => setViewMode('itinerary')}
-                  className="text-xs font-bold text-sky-200 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1 rounded-xl transition-colors"
-                >
-                  {language === 'PT' ? 'Visão Geral' : 'Overview'}
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    id="active-card-add-stop-btn"
+                    onClick={() => setShowAddStopModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#0284C7] hover:bg-sky-500 px-3 py-1.5 rounded-xl transition-colors shadow-xs cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>{language === 'PT' ? 'Adicionar Paradas' : 'Add Stops'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="active-card-cancel-btn"
+                    onClick={() => setShowCancelConfirmModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-rose-200 hover:text-white bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5 text-rose-300" />
+                    <span>{language === 'PT' ? 'Cancelar' : 'Cancel'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="active-card-history-btn"
+                    onClick={() => setShowHistoryModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-sky-200 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5 text-sky-300" />
+                    <span>{language === 'PT' ? 'Histórico' : 'History'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="exit-active-mode-btn"
+                    onClick={() => setViewMode('itinerary')}
+                    className="text-xs font-bold text-slate-300 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    {language === 'PT' ? 'Visão Geral' : 'Overview'}
+                  </button>
+                </div>
               </div>
 
               {/* Progress Indicator */}
@@ -1687,14 +2000,21 @@ export const TripPlannerView: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black text-slate-900">
-                  {currentTrip.title}
+                  {getDisplayTripTitle(currentTrip, language)}
                 </h2>
                 <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200/60">
                   {t.demoDataBadge}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {currentTrip.dateSubtitle}
+                {currentTrip.dateSubtitle && 
+                 !currentTrip.dateSubtitle.toLowerCase().includes('monday') && 
+                 !currentTrip.dateSubtitle.toLowerCase().includes('saturday') && 
+                 !currentTrip.dateSubtitle.toLowerCase().includes('sunday')
+                  ? currentTrip.dateSubtitle 
+                  : (language === 'PT' 
+                    ? 'Roteiro cênico pela ilha com paradas credenciadas' 
+                    : 'Scenic island itinerary with verified partner stops')}
               </p>
             </div>
 
@@ -1715,47 +2035,339 @@ export const TripPlannerView: React.FC = () => {
 
               <button
                 type="button"
-                id="add-stop-modal-open-btn"
-                onClick={() => setShowAddStopModal(true)}
-                className="text-xs font-bold px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                id="save-for-another-day-btn"
+                onClick={handleOpenSaveAnotherDay}
+                className="text-xs font-bold px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                title={language === 'PT' ? 'Salvar este roteiro para outro dia' : 'Save this trip for another day'}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t.addStop}</span>
+                <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                <span>{language === 'PT' ? 'Salvar para Outro Dia' : 'Save for another day'}</span>
               </button>
+            </div>
+          </div>
 
-              {viewMode === 'itinerary' && (
+          {/* 📍 MY LOCATION / ORIGIN STARTING POINT CARD */}
+          <div 
+            id="itinerary-my-location-card"
+            className="relative rounded-3xl p-4 sm:p-5 bg-gradient-to-r from-sky-900 via-slate-900 to-slate-900 text-white border-2 border-sky-500/50 shadow-md transition-all hover:border-sky-400 animate-fadeIn"
+          >
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0 text-sky-300">
+                  <LocateFixed className="w-5 h-5 text-sky-300 animate-pulse" />
+                </div>
+
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-sky-300 bg-sky-950/80 border border-sky-400/30 px-2 py-0.5 rounded-full">
+                      {language === 'PT' ? '📍 Ponto de Partida' : '📍 Origin / Starting Point'}
+                    </span>
+                    {isLiveLocationActive && (
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                        GPS Live
+                      </span>
+                    )}
+                  </div>
+                  
+                  <h3 className="font-extrabold text-sm sm:text-base text-white truncate">
+                    {liveLocationLabel || (language === 'PT' 
+                      ? `Minha Localização: ${selectedStartingTown}` 
+                      : `My Location: ${selectedStartingTown}`)}
+                  </h3>
+
+                  <p className="text-xs text-sky-200/80 truncate">
+                    {language === 'PT' 
+                      ? 'Início do trajeto cênico por Martha’s Vineyard' 
+                      : 'Starting departure point for your scenic island drive'}
+                  </p>
+                </div>
+              </div>
+
+              {/* My Location Action Buttons */}
+              <div className="flex items-center gap-2 self-stretch sm:self-center justify-end">
                 <button
                   type="button"
-                  id="start-my-trip-action-btn"
-                  onClick={handleStartMyTrip}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm px-4 py-2 rounded-xl shadow-xs transition-transform active:scale-95 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  id="my-location-change-btn"
+                  onClick={() => setShowOriginModal(true)}
+                  className="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-bold text-xs px-3 py-2 rounded-xl border border-white/20 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>{t.startMyTrip}</span>
+                  <Edit3 className="w-3.5 h-3.5 text-sky-300" />
+                  <span>{language === 'PT' ? 'Alterar Local' : 'Change Origin'}</span>
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  id="my-location-detect-gps-btn"
+                  onClick={handleDetectLiveLocation}
+                  className="bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-black text-xs px-3.5 py-2 rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  title={language === 'PT' ? 'Detectar GPS Ao Vivo' : 'Detect Live GPS'}
+                >
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  <span>{language === 'PT' ? 'Meu GPS' : 'My GPS'}</span>
+                </button>
+              </div>
             </div>
+          </div>
+
+          {/* ⬇️ DOWNWARD ARROW FROM MY LOCATION TO STOPS */}
+          <div className="flex flex-col items-center justify-center my-0.5" aria-hidden="true">
+            <div className="w-0.5 h-3.5 bg-sky-400" />
+            <div className="w-6 h-6 rounded-full bg-white border-2 border-sky-500 shadow-2xs flex items-center justify-center text-[#0284C7] -my-0.5 z-10">
+              <ArrowDown className="w-3.5 h-3.5 stroke-[3]" />
+            </div>
+            <div className="w-0.5 h-3.5 bg-sky-400" />
+          </div>
+
+          {/* ========================================================================= */}
+          {/* ITINERARY STOPS LIST (BUILDS DIRECTLY BETWEEN ORIGIN & ADD STOP BUTTONS)  */}
+          {/* ========================================================================= */}
+          {currentTrip.stops.length > 0 && (
+            <div className="space-y-0 animate-fadeIn" id="itinerary-timeline-cards-list">
+              {currentTrip.stops.map((stop, index) => {
+                const isCurrentActive = viewMode === 'active' && !stop.isCompleted && (
+                  index === activeStopIndex || (activeStopIndex >= currentTrip.stops.length && index === currentTrip.stops.length - 1)
+                );
+                const nextStopForRide = currentTrip.stops[index + 1];
+
+                return (
+                  <div key={stop.id} className="space-y-0">
+                    {/* Stop Card Matching Reference UI */}
+                    <div
+                      id={`timeline-stop-card-${stop.id}`}
+                      className={`relative rounded-3xl p-4 sm:p-5 border transition-all ${
+                        stop.isCompleted
+                          ? 'bg-slate-50/80 border-slate-200 opacity-80'
+                          : isCurrentActive
+                          ? 'bg-white border-sky-500 ring-2 ring-sky-200 shadow-md'
+                          : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div className="flex items-start sm:items-center gap-3 min-w-0">
+                          {/* Index Circle / Checkmark */}
+                          <button
+                            type="button"
+                            id={`toggle-stop-complete-${stop.id}`}
+                            onClick={() => handleToggleCompletion(stop.id)}
+                            className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                              stop.isCompleted
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : isCurrentActive
+                                ? 'border-sky-500 bg-sky-50 text-sky-700 font-bold text-xs'
+                                : 'border-slate-300 hover:border-sky-400 bg-white text-slate-800 font-bold text-xs shadow-2xs'
+                            }`}
+                            title={t.markCompleted}
+                          >
+                            {stop.isCompleted ? (
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            ) : (
+                              <span>{index + 1}</span>
+                            )}
+                          </button>
+
+                          {/* Photo Thumbnail with Category Icon */}
+                          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200/80 relative shadow-2xs">
+                            <img 
+                              src={stop.imageUrl || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80'} 
+                              alt={stop.name}
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                            />
+                            <span className="absolute bottom-1 right-1 text-xs bg-slate-900/75 backdrop-blur-xs px-1 py-0.5 rounded-md text-white">
+                              {stop.categoryIcon || '📍'}
+                            </span>
+                          </div>
+
+                          {/* Stop Info Details */}
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {editingTimeStopId === stop.id ? (
+                                <input
+                                  type="text"
+                                  defaultValue={stop.time}
+                                  autoFocus
+                                  onBlur={(e) => handleUpdateTime(stop.id, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleUpdateTime(stop.id, (e.target as HTMLInputElement).value);
+                                  }}
+                                  className="text-xs font-bold px-2 py-0.5 border border-sky-400 rounded-lg w-20 bg-white"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTimeStopId(stop.id)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0284C7] bg-sky-50 hover:bg-sky-100 px-2.5 py-0.5 rounded-lg border border-sky-100 transition-colors cursor-pointer"
+                                  title="Click to change time"
+                                >
+                                  <Clock className="w-3 h-3" />
+                                  <span>{stop.time}</span>
+                                </button>
+                              )}
+
+                              <span className="text-[11px] font-bold text-slate-500">
+                                • {stop.category}
+                              </span>
+
+                              {isCurrentActive && (
+                                <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">
+                                  {t.currentStop}
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className={`font-extrabold text-sm sm:text-base tracking-tight ${stop.isCompleted ? 'line-through text-slate-500' : 'text-slate-900'}`}>
+                              {stop.name}
+                            </h3>
+
+                            <p className="text-xs text-slate-500 flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="truncate">{stop.address || `${stop.town}, Martha’s Vineyard`}</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Right Action Icons & Up/Down/Delete Control Pill */}
+                        <div className="flex items-center gap-2 self-end sm:self-center border-t sm:border-t-0 pt-2 sm:pt-0 w-full sm:w-auto justify-between sm:justify-end">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setShowDirectionsModal(stop)}
+                              className="p-2 rounded-xl text-slate-600 hover:text-[#0284C7] hover:bg-sky-50 transition-colors cursor-pointer"
+                              title={t.directions}
+                            >
+                              <Navigation className="w-4 h-4" />
+                            </button>
+                            {stop.phone && (
+                              <a
+                                href={`tel:${stop.phone}`}
+                                className="p-2 rounded-xl text-slate-600 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                                title={t.call}
+                              >
+                                <Phone className="w-4 h-4" />
+                              </a>
+                            )}
+                          </div>
+
+                          {/* Up, Down, Delete Pill matching reference design */}
+                          <div className="flex items-center gap-0.5 bg-slate-100/90 p-1 rounded-2xl border border-slate-200">
+                            <button
+                              type="button"
+                              disabled={index === 0}
+                              onClick={() => handleMoveStop(index, 'up')}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 disabled:opacity-30 transition-colors cursor-pointer"
+                              title="Move Up"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={index === currentTrip.stops.length - 1}
+                              onClick={() => handleMoveStop(index, 'down')}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 disabled:opacity-30 transition-colors cursor-pointer"
+                              title="Move Down"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStop(stop.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                              title="Remove Stop"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Downward Connector between stops */}
+                    {index < currentTrip.stops.length - 1 ? (
+                      <div className="flex flex-col items-center justify-center my-1.5" aria-hidden="true">
+                        <div className="w-0.5 h-3 bg-sky-300" />
+                        <div className="w-5 h-5 rounded-full bg-white border border-sky-400 shadow-2xs flex items-center justify-center text-[#0284C7] -my-0.5 z-10">
+                          <ArrowDown className="w-3 h-3 stroke-[2.5]" />
+                        </div>
+                        <div className="w-0.5 h-3 bg-sky-300" />
+                      </div>
+                    ) : (
+                      /* Downward Arrow after the last stop towards Add Stop buttons */
+                      <div className="flex flex-col items-center justify-center my-1.5" aria-hidden="true">
+                        <div className="w-0.5 h-3.5 bg-sky-400" />
+                        <div className="w-6 h-6 rounded-full bg-white border-2 border-sky-500 shadow-2xs flex items-center justify-center text-[#0284C7] -my-0.5 z-10">
+                          <ArrowDown className="w-3.5 h-3.5 stroke-[3]" />
+                        </div>
+                        <div className="w-0.5 h-3.5 bg-sky-400" />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* DYNAMIC DUAL ACTIONS: "+ ADD STOP" & "✨ SMART OPTION" */}
+          <div className="flex flex-col items-center gap-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+              {/* Button 1: + Add Stop (Opens Catalog/Custom modal) */}
+              <button
+                type="button"
+                id="itinerary-add-stop-after-origin-btn"
+                onClick={() => handleOpenAddStopModal(currentTrip.stops.length)}
+                className="w-full bg-sky-50/90 hover:bg-sky-100 active:scale-98 text-[#0284C7] hover:text-sky-800 border-2 border-dashed border-[#0284C7] font-black text-xs sm:text-sm py-3 px-4 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>{language === 'PT' ? '+ Adicionar Parada' : '+ Add Stop'}</span>
+              </button>
+
+              {/* Button 2: Smart Option (Scrolls down to Official Partners showcase) */}
+              <button
+                type="button"
+                id="itinerary-smart-options-jump-btn"
+                onClick={handleScrollToOfficialPartners}
+                className="w-full bg-gradient-to-r from-amber-500/10 via-amber-500/15 to-amber-600/10 hover:from-amber-500/20 hover:to-amber-600/20 active:scale-98 text-amber-950 hover:text-amber-900 border-2 border-dashed border-amber-400/90 font-black text-xs sm:text-sm py-3 px-4 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                title={language === 'PT' ? 'Explorar opções inteligentes e comércios credenciados oficiais' : 'Explore smart recommendations from Official Partners'}
+              >
+                <Sparkles className="w-4 h-4 text-amber-600 animate-pulse" />
+                <span className="flex items-center gap-1.5">
+                  <span>{language === 'PT' ? 'Smart Option' : 'Smart Option'}</span>
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full border border-amber-300">
+                    {language === 'PT' ? 'PARTNERS' : 'PARTNERS'}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* ⬇️ DOWNWARD ARROW FROM BUTTONS TO STATS */}
+          <div className="flex flex-col items-center justify-center my-0.5" aria-hidden="true">
+            <div className="w-0.5 h-3 bg-sky-400" />
+            <div className="w-5 h-5 rounded-full bg-white border border-sky-400 shadow-2xs flex items-center justify-center text-[#0284C7] -my-0.5 z-10">
+              <ArrowDown className="w-3 h-3 stroke-[3]" />
+            </div>
+            <div className="w-0.5 h-3 bg-sky-400" />
           </div>
 
           {/* 🚗 ROAD TRIP STATS & FULL ROUTE NAVIGATION BAR */}
           <div 
             id="road-trip-overview-bar"
-            className="bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 rounded-3xl p-4 sm:p-5 text-white shadow-md border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            className="bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-md border border-slate-800 flex flex-col items-center justify-center text-center gap-4 animate-fadeIn"
           >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center justify-center shrink-0">
-                <Car className="w-6 h-6 text-sky-300" />
+            <div className="flex flex-col items-center justify-center text-center gap-2 max-w-lg mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center shadow-inner">
+                <Car className="w-6 h-6 text-emerald-300" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-black uppercase tracking-wider text-sky-300">
+              <div className="flex flex-col items-center justify-center text-center">
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
                     🚗 {language === 'PT' ? 'Roteiro de Carro Otimizado' : 'Optimized Road Trip'}
                   </span>
                   <span className="text-[10px] font-bold bg-white/10 px-2.5 py-0.5 rounded-full text-slate-200">
                     {totalStops} {language === 'PT' ? 'paradas' : 'stops'}
                   </span>
                 </div>
-                <div className="text-xs sm:text-sm font-extrabold text-white mt-0.5 truncate">
+                <div className="text-xs sm:text-sm font-extrabold text-white mt-1 text-center">
                   {totalDriveStats.minutes > 0 ? (
                     <span>
                       ~{totalDriveStats.minutes} min {language === 'PT' ? 'de direção' : 'drive time'} • ~{totalDriveStats.miles} {language === 'PT' ? 'milhas de asfalto' : 'road miles'}
@@ -1767,17 +2379,16 @@ export const TripPlannerView: React.FC = () => {
               </div>
             </div>
 
-            <a
-              href={fullGoogleMapsRouteUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="bg-[#0284C7] hover:bg-sky-600 text-white font-black text-xs sm:text-sm px-4 py-2.5 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 active:scale-95 shrink-0 cursor-pointer"
-              title="Abrir rota completa de carro no Google Maps"
+            <button
+              type="button"
+              id="start-trip-now-app-modal-btn"
+              onClick={() => setShowNavigationAppsModal(true)}
+              className="bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-black text-sm px-6 py-3 rounded-2xl shadow-lg hover:shadow-emerald-500/30 transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer w-full sm:w-auto"
+              title={language === 'PT' ? 'Escolha seu aplicativo GPS favorito (Google Maps, Apple Maps, Waze)' : 'Choose your favorite navigation app (Google Maps, Apple Maps, Waze)'}
             >
-              <Navigation className="w-4 h-4 text-sky-200" />
-              <span>{language === 'PT' ? 'Abrir Rota no Google Maps' : 'Open Route in Google Maps'}</span>
-              <ExternalLink className="w-3.5 h-3.5 text-sky-200" />
-            </a>
+              <Navigation className="w-4 h-4 text-emerald-100 fill-emerald-100/30" />
+              <span className="tracking-wide">{language === 'PT' ? 'Start Trip now' : 'Start Trip now'}</span>
+            </button>
           </div>
 
           {/* MAP INTEGRATION — INTERACTIVE ISLAND ROUTE MAP */}
@@ -1789,6 +2400,8 @@ export const TripPlannerView: React.FC = () => {
               <InteractiveRouteMap 
                 stops={currentTrip.stops}
                 language={language}
+                userLocationTown={selectedStartingTown}
+                isLiveLocationActive={isLiveLocationActive}
                 onAddStopToRoute={(poi) => {
                   handleInsertStopAt({
                     name: poi.name,
@@ -1806,366 +2419,398 @@ export const TripPlannerView: React.FC = () => {
             </div>
           )}
 
-          {/* TIMELINE LIST */}
-          <div className="space-y-4 relative" id="itinerary-timeline-cards-list">
-            
-            {/* Continuous vertical timeline connector line */}
-            <div className="absolute left-6 sm:left-7 top-6 bottom-6 w-0.5 bg-slate-200 hidden sm:block -z-0" />
+          {/* ========================================================================= */}
+          {/* OFFICIAL PARTNERS & SMART SUGGESTIONS SECTION                             */}
+          {/* ========================================================================= */}
+          <div id="official-partners-section" className="space-y-4 pt-2">
+            {/* ⭐ PREMIUM PARTNER BUSINESSES (PLANO PREMIUM) */}
+            <PremiumPartnersRouteSection
+              currentTown={lastStopTown}
+              existingStopNames={existingStopNames}
+              onAddStop={handleAddSuggestionStop}
+              onRemoveStop={handleRemoveStopByName}
+              language={language}
+            />
 
-            {currentTrip.stops.map((stop, index) => {
-              const isCurrentActive = viewMode === 'active' && !stop.isCompleted && (
-                index === activeStopIndex || (activeStopIndex >= currentTrip.stops.length && index === currentTrip.stops.length - 1)
-              );
-              const nextStopForRide = currentTrip.stops[index + 1];
-
-              return (
-                <div key={stop.id} className="space-y-3">
-                  
-                  {/* Stop Card */}
-                  <div
-                    id={`timeline-stop-card-${stop.id}`}
-                    className={`relative rounded-3xl p-4 sm:p-5 border transition-all ${
-                      stop.isCompleted
-                        ? 'bg-slate-50/80 border-slate-200 opacity-80'
-                        : isCurrentActive
-                        ? 'bg-white border-sky-500 ring-2 ring-sky-200 shadow-md'
-                        : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
-                    }`}
-                  >
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                      
-                      {/* Left side: Time & Category */}
-                      <div className="flex items-start sm:items-center gap-3 min-w-0">
-                        {/* Completion Checkbox */}
-                        <button
-                          type="button"
-                          id={`toggle-stop-complete-${stop.id}`}
-                          onClick={() => handleToggleCompletion(stop.id)}
-                          className={`w-6 h-6 rounded-xl border flex items-center justify-center shrink-0 transition-all ${
-                            stop.isCompleted
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : isCurrentActive
-                              ? 'border-sky-500 bg-sky-50 text-sky-600 hover:bg-sky-100'
-                              : 'border-slate-300 hover:border-slate-400 bg-white'
-                          }`}
-                          title={t.markCompleted}
-                        >
-                          {stop.isCompleted ? (
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          ) : (
-                            <span className="text-[10px] font-bold">{index + 1}</span>
-                          )}
-                        </button>
-
-                        {/* Image Thumbnail */}
-                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200/80 relative">
-                          <img 
-                            src={stop.imageUrl || 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80'} 
-                            alt={stop.name}
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                          <span className="absolute bottom-1 right-1 text-xs bg-black/60 backdrop-blur-xs p-0.5 rounded-md text-white">
-                            {stop.categoryIcon || '📍'}
-                          </span>
-                        </div>
-
-                        {/* Info */}
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {/* Editable Time Pill */}
-                            {editingTimeStopId === stop.id ? (
-                              <input
-                                type="text"
-                                defaultValue={stop.time}
-                                autoFocus
-                                onBlur={(e) => handleUpdateTime(stop.id, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleUpdateTime(stop.id, (e.target as HTMLInputElement).value);
-                                }}
-                                className="text-xs font-bold px-2 py-0.5 border border-sky-400 rounded-lg w-20 bg-white"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setEditingTimeStopId(stop.id)}
-                                className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0284C7] bg-sky-50 hover:bg-sky-100 px-2 py-0.5 rounded-md border border-sky-100 transition-colors"
-                                title="Click to change time"
-                              >
-                                <Clock className="w-3 h-3" />
-                                <span>{stop.time}</span>
-                              </button>
-                            )}
-
-                            <span className="text-[11px] font-bold text-slate-500">
-                              • {stop.category}
-                            </span>
-
-                            {isCurrentActive && (
-                              <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">
-                                {t.currentStop}
-                              </span>
-                            )}
-                          </div>
-
-                          <h3 className={`font-extrabold text-sm sm:text-base tracking-tight ${stop.isCompleted ? 'line-through text-slate-500' : 'text-slate-900'}`}>
-                            {stop.name}
-                          </h3>
-
-                          <p className="text-xs text-slate-500 flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span className="truncate">{stop.address || `${stop.town}, Martha’s Vineyard`}</span>
-                          </p>
-
-                          {stop.notes && (
-                            <p className="text-[11px] text-slate-600 font-medium italic pt-0.5">
-                              "{stop.notes}"
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right side: Reordering & Action Buttons */}
-                      <div className="flex items-center gap-1.5 self-end sm:self-center border-t sm:border-t-0 pt-2 sm:pt-0 w-full sm:w-auto justify-between sm:justify-end">
-                        {/* Direct action links */}
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setShowDirectionsModal(stop)}
-                            className="p-2 rounded-xl text-slate-600 hover:text-[#0284C7] hover:bg-sky-50 transition-colors"
-                            title={t.directions}
-                          >
-                            <Navigation className="w-4 h-4" />
-                          </button>
-
-                          {stop.phone && (
-                            <a
-                              href={`tel:${stop.phone}`}
-                              className="p-2 rounded-xl text-slate-600 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                              title={t.call}
-                            >
-                              <Phone className="w-4 h-4" />
-                            </a>
-                          )}
-
-                          {stop.website && (
-                            <a
-                              href={stop.website}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="p-2 rounded-xl text-slate-600 hover:text-[#0284C7] hover:bg-sky-50 transition-colors"
-                              title={t.website}
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                            </a>
-                          )}
-                        </div>
-
-                        {/* Reorder and Delete */}
-                        <div className="flex items-center gap-0.5 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200">
-                          <button
-                            type="button"
-                            disabled={index === 0}
-                            onClick={() => handleMoveStop(index, 'up')}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 disabled:opacity-30 transition-colors"
-                            title="Move Up"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={index === currentTrip.stops.length - 1}
-                            onClick={() => handleMoveStop(index, 'down')}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 disabled:opacity-30 transition-colors"
-                            title="Move Down"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveStop(stop.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 transition-colors"
-                            title="Remove Stop"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 🚗 ROAD TRIP LEG CONNECTOR (Driving route, duration, miles, and MV GO mobility) */}
-                  {index < currentTrip.stops.length - 1 && (
-                    <RoadTripLegConnector
-                      fromStop={stop}
-                      toStop={nextStopForRide}
-                      language={language}
-                      onMvGoRide={() => {
-                        const pickupLoc = `${stop.name}, ${stop.town}`;
-                        const destLoc = nextStopForRide ? `${nextStopForRide.name}, ${nextStopForRide.town}` : `${stop.town}`;
-                        requestMvGoRideForStop(pickupLoc, destLoc);
-                      }}
-                      onAddStopBetween={() => {
-                        setMidRouteModalState({
-                          isOpen: true,
-                          insertIndex: index + 1,
-                          fromStop: stop,
-                          toStop: nextStopForRide,
-                          estimatedTime: '12:30 PM'
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              );
-            })}
+            {/* 🏪 STANDARD PARTNER BUSINESSES (PLANO STANDARD) */}
+            <SequentialStopSuggester
+              currentTown={lastStopTown}
+              currentStopName={lastStopName}
+              existingStopNames={existingStopNames}
+              onAddStop={handleAddSuggestionStop}
+              onRemoveStop={handleRemoveStopByName}
+              language={language}
+            />
           </div>
 
-          {/* 📍 SEQUENTIAL STOP SUGGESTER (Next stops organized by category & sorted by proximity) */}
-          <SequentialStopSuggester
-            currentTown={lastStopTown}
-            currentStopName={lastStopName}
-            existingStopNames={existingStopNames}
-            onAddStop={handleAddSuggestionStop}
-            language={language}
-          />
-
-          {/* Bottom Actions */}
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200/80">
-            <button
-              type="button"
-              onClick={() => setViewMode('planner')}
-              className="w-full sm:w-auto text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
-            >
-              ← {language === 'PT' ? 'Voltar ao Planejador' : 'Back to Planner'}
-            </button>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={handleSaveTripManual}
-                className="w-full sm:w-auto text-xs font-bold text-slate-700 hover:text-slate-900 border border-slate-300 hover:bg-slate-50 px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Bookmark className="w-4 h-4 text-[#0284C7]" />
-                <span>{t.saveTrip}</span>
-              </button>
-
+            {/* 4. PROMINENT "START MY TRIP" & ACTIONS SECTION */}
+            <div className="pt-4 space-y-3 border-t-2 border-slate-200">
+              
+              {/* PRIMARY START MY TRIP BUTTON */}
               {viewMode === 'itinerary' && (
                 <button
                   type="button"
+                  id="primary-start-my-trip-btn"
                   onClick={handleStartMyTrip}
-                  className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-xs transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-700 active:scale-[0.99] text-white font-black text-sm sm:text-base py-4 sm:py-4.5 px-6 rounded-2xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2.5 cursor-pointer border border-emerald-400/30"
                 >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>{t.startMyTrip}</span>
+                  <Play className="w-5 h-5 fill-white stroke-none" />
+                  <span className="tracking-wide uppercase">
+                    {language === 'PT' ? '🚀 INICIAR MEU ROTEIRO AGORA' : '🚀 START MY TRIP'}
+                  </span>
                 </button>
               )}
+
+              {/* Secondary actions: Back & Save */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('planner')}
+                  className="w-full sm:w-auto text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-4 py-2.5 rounded-xl transition-colors cursor-pointer text-center"
+                >
+                  ← {language === 'PT' ? 'Voltar ao Planejador' : 'Back to Planner'}
+                </button>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleSaveTripManual}
+                    className="w-full sm:w-auto text-xs font-bold text-slate-700 hover:text-slate-900 border border-slate-300 hover:bg-slate-50 px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Bookmark className="w-4 h-4 text-[#0284C7]" />
+                    <span>{t.saveTrip}</span>
+                  </button>
+
+                  <a
+                    href={fullGoogleMapsRouteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto text-xs font-bold text-[#0284C7] hover:text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <Navigation className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>Google Maps</span>
+                  </a>
+                </div>
+              </div>
             </div>
+          </div>
+        )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: ADD STOP (CATALOG EXPLORER + CUSTOM PLACE)                         */}
+      {/* ========================================================================= */}
+      {showAddStopModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 animate-fadeIn my-6">
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-sky-100 flex items-center justify-center text-[#0284C7]">
+                  <Plus className="w-4 h-4 stroke-[3]" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    {language === 'PT' ? 'Adicionar Parada ao Roteiro' : 'Add Stop to Itinerary'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {language === 'PT' 
+                      ? `Inserindo na posição ${addStopTargetIndex + 1}` 
+                      : `Inserting at stop #${addStopTargetIndex + 1}`}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAddStopModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Tabs: Catalog vs Custom */}
+            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl gap-1">
+              <button
+                type="button"
+                onClick={() => setAddStopActiveTab('catalog')}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all ${
+                  addStopActiveTab === 'catalog'
+                    ? 'bg-white text-[#0284C7] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {language === 'PT' ? '📍 Lugares da Ilha (1-Clique)' : '📍 Island Catalog (1-Click)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddStopActiveTab('custom')}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all ${
+                  addStopActiveTab === 'custom'
+                    ? 'bg-white text-[#0284C7] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {language === 'PT' ? '✍️ Digitar Local' : '✍️ Custom Place'}
+              </button>
+            </div>
+
+            {/* TAB 1: CATALOG SEARCH & 1-CLICK SELECT */}
+            {addStopActiveTab === 'catalog' && (
+              <div className="space-y-3">
+                {/* Search Bar */}
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder={language === 'PT' ? 'Buscar praia, restaurante, café, farol...' : 'Search beach, restaurant, cafe, lighthouse...'}
+                    value={addStopSearchQuery}
+                    onChange={(e) => setAddStopSearchQuery(e.target.value)}
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:border-[#0284C7] focus:outline-none bg-slate-50/50"
+                  />
+                </div>
+
+                {/* Category Filter Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] font-bold scrollbar-none">
+                  {[
+                    { id: 'all', label: language === 'PT' ? 'Todos' : 'All' },
+                    { id: 'beaches', label: '🏖️ Beaches' },
+                    { id: 'coffee', label: '☕ Coffee & Bakeries' },
+                    { id: 'dining', label: '🍽️ Dining & Seafood' },
+                    { id: 'historic', label: '🏛️ Sights' },
+                    { id: 'ice_cream', label: '🍦 Ice Cream' },
+                    { id: 'brazilian', label: '🇧🇷 Brazilian' },
+                  ].map(cat => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setAddStopCategoryFilter(cat.id)}
+                      className={`px-2.5 py-1 rounded-lg shrink-0 transition-colors ${
+                        addStopCategoryFilter === cat.id
+                          ? 'bg-[#0284C7] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Filtered Results List */}
+                <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                  {filteredCatalogStops.slice(0, 15).map(item => (
+                    <div
+                      key={item.name}
+                      className="p-2.5 rounded-2xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/40 transition-all flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img 
+                          src={item.imageUrl} 
+                          alt={item.name}
+                          className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-200"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-extrabold text-xs text-slate-900 truncate">{item.name}</h4>
+                          <p className="text-[10px] text-slate-500 truncate">{item.town} • {item.category}</p>
+                          {item.notes && (
+                            <p className="text-[10px] text-slate-600 line-clamp-1 italic">{item.notes}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handlePickCatalogStop(item)}
+                        className="bg-[#0284C7] hover:bg-sky-700 active:scale-95 text-white font-black text-xs py-1.5 px-3 rounded-xl transition-all shrink-0 flex items-center gap-1 shadow-2xs cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                        <span>{language === 'PT' ? 'Adicionar' : 'Add'}</span>
+                      </button>
+                    </div>
+                  ))}
+
+                  {filteredCatalogStops.length === 0 && (
+                    <div className="text-center py-6 text-slate-500 text-xs font-medium">
+                      {language === 'PT' ? 'Nenhum local encontrado para esta busca.' : 'No places found matching your search.'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: CUSTOM PLACE FORM */}
+            {addStopActiveTab === 'custom' && (
+              <form onSubmit={handleAddStopSubmit} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {language === 'PT' ? 'Nome do local ou negócio:' : 'Place / Business Name:'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Morning Glory Farm, Edgartown Lighthouse"
+                    value={newStopName}
+                    onChange={(e) => setNewStopName(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      {language === 'PT' ? 'Cidade:' : 'Town:'}
+                    </label>
+                    <select
+                      value={newStopTown}
+                      onChange={(e) => setNewStopTown(e.target.value)}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none bg-white"
+                    >
+                      {TRIP_TOWNS.map(t => (
+                        <option key={t.id} value={t.name}>{t.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      {language === 'PT' ? 'Horário estimado:' : 'Scheduled Time:'}
+                    </label>
+                    <input
+                      type="text"
+                      value={newStopTime}
+                      onChange={(e) => setNewStopTime(e.target.value)}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {language === 'PT' ? 'Categoria:' : 'Category:'}
+                  </label>
+                  <select
+                    value={newStopCategory}
+                    onChange={(e) => setNewStopCategory(e.target.value)}
+                    className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none bg-white"
+                  >
+                    <option value="Coffee & Bakery">Coffee & Bakery</option>
+                    <option value="Restaurants">Restaurants & Dining</option>
+                    <option value="Beaches">Beaches & Coastal</option>
+                    <option value="Historic Place">Historic Place</option>
+                    <option value="Shopping & Culture">Shopping & Culture</option>
+                    <option value="Ice Cream & Desserts">Ice Cream & Desserts</option>
+                    <option value="Outdoor & Scenic">Outdoor & Scenic</option>
+                    <option value="Brazilian Spots">Brazilian Spots</option>
+                  </select>
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddStopModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-bold hover:bg-sky-700 shadow-xs"
+                  >
+                    {language === 'PT' ? 'Adicionar ao Roteiro' : 'Add to Itinerary'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: ADD STOP                                                           */}
+      {/* MODAL: ORIGIN / MY LOCATION SELECTOR                                      */}
       {/* ========================================================================= */}
-      {showAddStopModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      {showOriginModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 animate-fadeIn">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-extrabold text-base text-slate-900">
-                {t.addStop}
-              </h3>
+              <div className="flex items-center gap-2">
+                <LocateFixed className="w-5 h-5 text-[#0284C7]" />
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {language === 'PT' ? 'Escolha sua Localização de Partida' : 'Choose Starting Origin'}
+                </h3>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowAddStopModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600"
+                onClick={() => setShowOriginModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddStopSubmit} className="space-y-3.5 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  {language === 'PT' ? 'Nome do local ou negócio:' : 'Place / Business Name:'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Morning Glory Farm, Edgartown Lighthouse"
-                  value={newStopName}
-                  onChange={(e) => setNewStopName(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none"
-                />
+            {/* Quick GPS Live button */}
+            <button
+              type="button"
+              onClick={() => {
+                handleDetectLiveLocation();
+                setShowOriginModal(false);
+              }}
+              className="w-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-extrabold text-xs py-3 px-4 rounded-2xl transition-all flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2">
+                <LocateFixed className="w-4 h-4 text-emerald-600 animate-pulse" />
+                <span>{language === 'PT' ? 'Usar Meu GPS Atual (Ao Vivo)' : 'Use Current Device GPS (Live)'}</span>
               </div>
+              <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded-full font-bold">Auto</span>
+            </button>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">
-                    {language === 'PT' ? 'Cidade:' : 'Town:'}
-                  </label>
-                  <select
-                    value={newStopTown}
-                    onChange={(e) => setNewStopTown(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none bg-white"
+            {/* Popular Ports & Hubs */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                {language === 'PT' ? 'Ou selecione um porto ou cidade:' : 'Or pick a ferry port / town:'}
+              </span>
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {STARTING_TOWN_HUBS.map(hub => (
+                  <button
+                    key={hub.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedStartingTown(hub.id);
+                      setIsLiveLocationActive(false);
+                      setLiveLocationLabel(null);
+                      setShowOriginModal(false);
+                    }}
+                    className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      selectedStartingTown === hub.id && !isLiveLocationActive
+                        ? 'border-[#0284C7] bg-sky-50/70 font-extrabold text-[#0284C7]'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800'
+                    }`}
                   >
-                    {TRIP_TOWNS.map(t => (
-                      <option key={t.id} value={t.name}>{t.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">
-                    {language === 'PT' ? 'Horário estimado:' : 'Scheduled Time:'}
-                  </label>
-                  <input
-                    type="text"
-                    value={newStopTime}
-                    onChange={(e) => setNewStopTime(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none"
-                  />
-                </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-lg">{hub.icon}</span>
+                      <div>
+                        <div className="text-xs font-bold">{language === 'PT' ? hub.labelPt : hub.labelEn}</div>
+                        <div className="text-[10px] text-slate-500">{language === 'PT' ? hub.descPt : hub.descEn}</div>
+                      </div>
+                    </div>
+                    {selectedStartingTown === hub.id && !isLiveLocationActive && (
+                      <Check className="w-4 h-4 text-[#0284C7] stroke-[3]" />
+                    )}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  {language === 'PT' ? 'Categoria:' : 'Category:'}
-                </label>
-                <select
-                  value={newStopCategory}
-                  onChange={(e) => setNewStopCategory(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:border-[#0284C7] focus:outline-none bg-white"
-                >
-                  <option value="Coffee & Bakery">Coffee & Bakery</option>
-                  <option value="Restaurants">Restaurants & Dining</option>
-                  <option value="Beaches">Beaches & Coastal</option>
-                  <option value="Historic Place">Historic Place</option>
-                  <option value="Shopping & Culture">Shopping & Culture</option>
-                  <option value="Ice Cream & Desserts">Ice Cream & Desserts</option>
-                  <option value="Outdoor & Scenic">Outdoor & Scenic</option>
-                  <option value="Brazilian Spots">Brazilian Spots</option>
-                </select>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddStopModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-bold hover:bg-sky-700 shadow-xs"
-                >
-                  {language === 'PT' ? 'Adicionar ao Roteiro' : 'Add to Itinerary'}
-                </button>
-              </div>
-            </form>
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowOriginModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800"
+              >
+                {t.done}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2229,6 +2874,600 @@ export const TripPlannerView: React.FC = () => {
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Abrir Google Maps</span>
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: CANCEL ACTIVE TRIP CONFIRMATION                                    */}
+      {/* ========================================================================= */}
+      {showCancelConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+                  <XCircle className="w-5 h-5" />
+                </div>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {language === 'PT' ? 'Cancelar Viagem em Andamento?' : 'Cancel Active Trip?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelConfirmModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {language === 'PT'
+                ? 'Você deseja cancelar o modo de navegação em andamento? O progresso das paradas será pausado e o roteiro voltará para o modo de edição/visão geral.'
+                : 'Do you want to cancel the in-progress trip navigation? Your stop progress will be saved and the itinerary will return to overview/editing mode.'}
+            </p>
+
+            <div className="pt-2 flex flex-col sm:flex-row items-center gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowCancelConfirmModal(false)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-50 transition-colors"
+              >
+                {language === 'PT' ? 'Continuar Viagem' : 'Keep In Progress'}
+              </button>
+
+              <button
+                type="button"
+                id="confirm-cancel-trip-btn"
+                onClick={handleCancelActiveTrip}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" />
+                <span>{language === 'PT' ? 'Sim, Cancelar Viagem' : 'Yes, Cancel Trip'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: TRIP HISTORY & SAVED TRIPS                                         */}
+      {/* ========================================================================= */}
+      {showHistoryModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-200 animate-fadeIn">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-sky-100 text-[#0284C7] flex items-center justify-center">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    {language === 'PT' ? 'Histórico de Viagens & Roteiros' : 'Trip History & Saved Trips'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {language === 'PT' 
+                      ? `${savedTrips.length} ${savedTrips.length === 1 ? 'roteiro registrado' : 'roteiros registrados'}` 
+                      : `${savedTrips.length} saved ${savedTrips.length === 1 ? 'itinerary' : 'itineraries'}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body: Scrollable Trip List */}
+            <div className="py-4 overflow-y-auto space-y-3 flex-1 pr-1">
+              {savedTrips.length === 0 ? (
+                <div className="text-center py-10 space-y-3">
+                  <div className="w-14 h-14 mx-auto rounded-3xl bg-slate-100 flex items-center justify-center text-slate-400">
+                    <History className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-bold text-sm text-slate-800">
+                      {language === 'PT' ? 'Nenhum histórico de viagem ainda' : 'No trip history yet'}
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                      {language === 'PT'
+                        ? 'Crie seu primeiro roteiro de viagem por Martha’s Vineyard e salve para acessar aqui a qualquer momento.'
+                        : 'Build your first Martha’s Vineyard itinerary and save it to access it anytime here.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHistoryModal(false);
+                      setViewMode('planner');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#0284C7] hover:bg-sky-700 text-white px-4 py-2 rounded-xl transition-all shadow-xs cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{language === 'PT' ? 'Criar Novo Roteiro' : 'Create New Trip'}</span>
+                  </button>
+                </div>
+              ) : (
+                savedTrips.map((trip) => {
+                  const isCurrent = currentTrip?.id === trip.id;
+                  const isOngoing = trip.status === 'in_progress';
+                  const completedStops = trip.stops.filter(s => s.isCompleted).length;
+                  const totalStopsCount = trip.stops.length;
+                  const uniqueTowns = Array.from(new Set(trip.stops.map(s => s.town))).filter(Boolean);
+
+                  return (
+                    <div 
+                      key={trip.id}
+                      className={`p-4 rounded-2xl border transition-all ${
+                        isCurrent 
+                          ? 'border-[#0284C7] bg-sky-50/60 shadow-xs ring-1 ring-[#0284C7]/20' 
+                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-sm text-slate-900 truncate">
+                              {getDisplayTripTitle(trip, language)}
+                            </span>
+                            {isOngoing && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                {language === 'PT' ? 'Em Andamento' : 'In Progress'}
+                              </span>
+                            )}
+                            {trip.status === 'completed' && (
+                              <span className="text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                                {language === 'PT' ? 'Concluído' : 'Completed'}
+                              </span>
+                            )}
+                            {isCurrent && (
+                              <span className="text-[10px] font-bold bg-[#0284C7] text-white px-2 py-0.5 rounded-full">
+                                {language === 'PT' ? 'Roteiro Ativo' : 'Active Now'}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+                            <span>📍 {totalStopsCount} {language === 'PT' ? 'paradas' : 'stops'} ({completedStops} {language === 'PT' ? 'feitas' : 'done'})</span>
+                            {uniqueTowns.length > 0 && (
+                              <span>• {uniqueTowns.join(', ')}</span>
+                            )}
+                            {trip.updatedAt && (
+                              <span className="text-slate-400">• {new Date(trip.updatedAt).toLocaleDateString()}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteTripFromCollection(trip.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors shrink-0"
+                          title={language === 'PT' ? 'Excluir do histórico' : 'Delete from history'}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="text-[11px] text-slate-500 font-medium">
+                          {trip.stops[0]?.town 
+                            ? (language === 'PT' ? `Início: ${trip.stops[0].town}` : `Start: ${trip.stops[0].town}`)
+                            : (trip.towns[0] ? (language === 'PT' ? `Início: ${trip.towns[0]}` : `Start: ${trip.towns[0]}`) : 'Martha’s Vineyard')}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {isOngoing ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCurrentTrip(trip);
+                                setViewMode('active');
+                                setShowHistoryModal(false);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
+                            >
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                              <span>{language === 'PT' ? 'Continuar Viagem' : 'Resume Trip'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                startTripExecution(trip);
+                                setViewMode('active');
+                                setShowHistoryModal(false);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
+                            >
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                              <span>{language === 'PT' ? 'Iniciar Navegação' : 'Start Navigation'}</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCurrentTrip(trip);
+                              setViewMode('itinerary');
+                              setShowHistoryModal(false);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                          >
+                            <Route className="w-3.5 h-3.5 text-[#0284C7]" />
+                            <span>{language === 'PT' ? 'Ver Roteiro' : 'View Itinerary'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHistoryModal(false);
+                  setViewMode('planner');
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0284C7] hover:underline"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{language === 'PT' ? '+ Criar Novo Roteiro' : '+ Create New Itinerary'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+              >
+                {language === 'PT' ? 'Fechar' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: SAVE FOR ANOTHER DAY (CHOOSE DATE & TRIP NAME)                     */}
+      {/* ========================================================================= */}
+      {showSaveAnotherDayModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn">
+          <div 
+            id="save-another-day-modal-panel"
+            className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-scaleUp"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 font-bold">
+                  <Calendar className="w-5 h-5 text-amber-600" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-slate-900">
+                    {language === 'PT' ? 'Salvar para Outro Dia' : 'Save for another day'}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {language === 'PT' 
+                      ? 'Escolha a data e o nome para programar este roteiro' 
+                      : 'Choose the trip date and custom name for your itinerary'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSaveAnotherDayModal(false)}
+                className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleConfirmSaveAnotherDay} className="space-y-4">
+              {/* Trip Date Field */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-black text-slate-700 uppercase tracking-wider">
+                  {language === 'PT' ? '📅 Data da Viagem' : '📅 Trip Date'}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={scheduleTripDate}
+                  onChange={(e) => {
+                    const newDate = e.target.value;
+                    setScheduleTripDate(newDate);
+                    if (newDate) {
+                      const parts = newDate.split('-');
+                      if (parts.length === 3) {
+                        const [y, m, d] = parts;
+                        const formatted = `${m}/${d}/${y}`;
+                        setScheduleTripTitle(
+                          language === 'PT' 
+                            ? `${formatted} — Roteiro Cênico por Martha’s Vineyard` 
+                            : `${formatted} — Martha’s Vineyard Scenic Trip`
+                        );
+                      }
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                />
+              </div>
+
+              {/* Quick Date Select Shortcuts */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold text-slate-400 uppercase mr-1">
+                  {language === 'PT' ? 'Atalhos:' : 'Quick:'}
+                </span>
+                {[
+                  { days: 1, labelEn: 'Tomorrow', labelPt: 'Amanhã' },
+                  { days: 2, labelEn: '+2 Days', labelPt: '+2 Dias' },
+                  { days: 7, labelEn: 'Next Week', labelPt: 'Próxima Semana' },
+                  { days: 30, labelEn: 'Next Month', labelPt: 'Próximo Mês' }
+                ].map((item) => {
+                  return (
+                    <button
+                      key={item.days}
+                      type="button"
+                      onClick={() => {
+                        const targetDate = new Date();
+                        targetDate.setDate(targetDate.getDate() + item.days);
+                        const yyyy = targetDate.getFullYear();
+                        const mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+                        const dd = String(targetDate.getDate()).padStart(2, '0');
+                        const dateStr = `${yyyy}-${mm}-${dd}`;
+                        setScheduleTripDate(dateStr);
+                        const formatted = `${mm}/${dd}/${yyyy}`;
+                        setScheduleTripTitle(
+                          language === 'PT' 
+                            ? `${formatted} — Roteiro Cênico por Martha’s Vineyard` 
+                            : `${formatted} — Martha’s Vineyard Scenic Trip`
+                        );
+                      }}
+                      className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 border border-slate-200 transition-colors cursor-pointer"
+                    >
+                      {language === 'PT' ? item.labelPt : item.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Trip Name Field */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-black text-slate-700 uppercase tracking-wider">
+                  {language === 'PT' ? '🏷️ Nome do Roteiro' : '🏷️ Trip Name'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder={language === 'PT' ? 'Ex: Roteiro Especial com a Família' : 'e.g., Special Family Road Trip'}
+                  value={scheduleTripTitle}
+                  onChange={(e) => setScheduleTripTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 bg-white"
+                />
+              </div>
+
+              {/* Trip Summary Preview */}
+              {currentTrip && (
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-600">
+                      {language === 'PT' ? 'Paradas Inclusas:' : 'Included Stops:'}
+                    </span>
+                    <span className="font-black text-slate-900">
+                      {currentTrip.stops.length} {language === 'PT' ? 'paradas' : 'stops'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                    <span className="truncate">
+                      {currentTrip.stops.map(s => s.name).join(' ➔ ') || 'Martha’s Vineyard'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Form Buttons */}
+              <div className="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowSaveAnotherDayModal(false)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  {language === 'PT' ? 'Cancelar' : 'Cancel'}
+                </button>
+                
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl text-xs font-black bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[3]" />
+                  <span>{language === 'PT' ? 'Salvar Roteiro' : 'Save Trip'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: CHOOSE NAVIGATION APP (GOOGLE MAPS, APPLE MAPS, WAZE, IN-APP GUIDE)*/}
+      {/* ========================================================================= */}
+      {showNavigationAppsModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 my-6">
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-sky-100 text-[#0284C7] flex items-center justify-center">
+                  <Navigation className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    {language === 'PT' ? 'Iniciar Navegação no GPS' : 'Start Navigation in GPS'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {language === 'PT' 
+                      ? 'Escolha seu aplicativo de mapas preferido' 
+                      : 'Choose your preferred navigation app'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowNavigationAppsModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Itinerary brief overview */}
+            {currentTrip && currentTrip.stops.length > 0 && (
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 text-slate-700 font-bold truncate">
+                  <span className="text-base">🚗</span>
+                  <span className="truncate">{currentTrip.stops.length} {language === 'PT' ? 'paradas na rota' : 'stops in itinerary'}</span>
+                </div>
+                <span className="font-black text-[#0284C7] bg-sky-50 px-2 py-0.5 rounded-md border border-sky-100 shrink-0">
+                  ~{totalDriveStats.minutes} min
+                </span>
+              </div>
+            )}
+
+            {/* App Options List */}
+            <div className="space-y-2.5 pt-1">
+              {/* Option 1: Google Maps (Full Multi-stop route) */}
+              <a
+                href={fullGoogleMapsRouteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowNavigationAppsModal(false)}
+                className="group flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 hover:border-sky-500 hover:bg-sky-50/50 transition-all shadow-2xs hover:shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-xl shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                    🗺️
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-extrabold text-sm text-slate-900">Google Maps</span>
+                      <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded-md">
+                        {language === 'PT' ? 'Multi-Paradas' : 'Multi-Stop'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {language === 'PT' ? 'Rota completa com todas as paradas organizadas' : 'Full itinerary loaded with all waypoints'}
+                    </p>
+                  </div>
+                </div>
+                <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-[#0284C7] shrink-0" />
+              </a>
+
+              {/* Option 2: Apple Maps */}
+              <a
+                href={appleMapsRouteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowNavigationAppsModal(false)}
+                className="group flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 hover:border-slate-400 hover:bg-slate-50 transition-all shadow-2xs hover:shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-xl shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                    🍏
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-extrabold text-sm text-slate-900">Apple Maps</span>
+                      <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded-md">
+                        iOS / CarPlay
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {language === 'PT' ? 'Navegação nativa para iPhone e CarPlay' : 'Native navigation for iPhone and CarPlay'}
+                    </p>
+                  </div>
+                </div>
+                <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-slate-700 shrink-0" />
+              </a>
+
+              {/* Option 3: Waze */}
+              <a
+                href={wazeRouteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowNavigationAppsModal(false)}
+                className="group flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/40 transition-all shadow-2xs hover:shadow-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-xl shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                    🚙
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-extrabold text-sm text-slate-900">Waze</span>
+                      <span className="text-[10px] font-bold bg-cyan-100 text-cyan-800 px-1.5 py-0.2 rounded-md">
+                        Live Traffic
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {language === 'PT' ? 'Alertas em tempo real e trânsito local' : 'Real-time road alerts and island traffic'}
+                    </p>
+                  </div>
+                </div>
+                <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-cyan-600 shrink-0" />
+              </a>
+
+              {/* Option 4: MV Locals In-App Interactive Guide */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNavigationAppsModal(false);
+                  handleStartMyTrip();
+                }}
+                className="w-full group flex items-center justify-between p-3.5 rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100/70 transition-all shadow-2xs hover:shadow-sm text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-lg shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                    🧭
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-extrabold text-sm text-emerald-950">MV Locals Guide</span>
+                      <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-950 px-1.5 py-0.2 rounded-md">
+                        In-App Concierge
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 truncate">
+                      {language === 'PT' ? 'Guia interativo passo a passo na tela' : 'Interactive step-by-step island guide'}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-emerald-700 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              </button>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowNavigationAppsModal(false)}
+                className="w-full py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center"
+              >
+                {language === 'PT' ? 'Fechar' : 'Close'}
+              </button>
             </div>
           </div>
         </div>

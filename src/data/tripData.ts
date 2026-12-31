@@ -168,7 +168,11 @@ export function getDrivingRouteInfo(fromTown: string, toTown: string): DrivingRo
 }
 
 // Sample Stop Catalog for generating dynamic itineraries
-export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[] = [
+export interface CatalogStopItem extends Omit<TripStop, 'id' | 'time' | 'isCompleted'> {
+  partnerTier?: 'premium' | 'standard' | 'free';
+}
+
+export const SAMPLE_STOP_CATALOG: CatalogStopItem[] = [
   {
     name: 'Mocha Mott’s & Sweet Bites',
     category: 'Coffee & Bakery',
@@ -179,7 +183,8 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     phone: '(508) 696-1922',
     website: 'https://mochamotts.com',
     isDemoData: true,
-    notes: 'Famous local breakfast stop with espresso and fresh Brazilian pastries.'
+    partnerTier: 'premium',
+    notes: 'Famous local breakfast stop with espresso, breakfast burritos and fresh Brazilian pastries.'
   },
   {
     name: 'Historic Gingerbread Cottages & Tabernacle',
@@ -190,6 +195,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=600&q=80',
     website: 'https://mvcma.org',
     isDemoData: true,
+    partnerTier: 'free',
     notes: 'Iconic colorful Victorian gingerbread cottages and peaceful walking area.'
   },
   {
@@ -200,6 +206,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: '121 N Water St, Edgartown, MA 02539',
     imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'free',
     notes: 'Panoramic coastal view of Chappaquiddick and picturesque lighthouse.'
   },
   {
@@ -212,6 +219,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     phone: '(508) 627-7001',
     website: 'https://theatlanticmv.com',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'Fresh Katama Bay oysters, clam chowder and harbor views.'
   },
   {
@@ -222,6 +230,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: 'Atlantic Dr, Edgartown, MA 02539',
     imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'free',
     notes: 'Vast Atlantic ocean waves and barrier dunes on the south shore.'
   },
   {
@@ -233,6 +242,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1501443762994-82bd5dace89a?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 627-8761',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'Island staple since 1971 serving over 24 flavors of fresh churned ice cream.'
   },
   {
@@ -245,6 +255,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     phone: '(508) 627-7747',
     website: 'https://theporthunter.com',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'Lively downtown dining with local oysters, craft beer, and acoustic live sets.'
   },
   {
@@ -255,16 +266,18 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: '35 Aquinnah Circle, Aquinnah, MA 02535',
     imageUrl: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'free',
     notes: 'Majestic multi-colored clay cliffs and the historic Gay Head Lighthouse.'
   },
   {
-    name: 'Menemsha Fishing Village & Sunset Clambake',
+    name: 'Menemsha Sunset Lobster & Fish Market',
     category: 'Outdoor & Dining',
     categoryIcon: '🌅',
     town: 'Chilmark',
     address: 'Basin Rd, Chilmark, MA 02535',
     imageUrl: 'https://images.unsplash.com/photo-1498654896293-37aacf113fd9?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'World-famous Martha’s Vineyard sunset with hot lobster rolls right on the harbor jetty.'
   },
   {
@@ -275,10 +288,11 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: '1045 State Rd, West Tisbury, MA 02575',
     imageUrl: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Oldest operating general store in Massachusetts and local handcrafted artisan gifts.'
   },
   {
-    name: 'Flying Horses Carousel',
+    name: 'Flying Horses Carousel & Sweet Treats',
     category: 'Family Activities',
     categoryIcon: '🎠',
     town: 'Oak Bluffs',
@@ -286,18 +300,20 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 693-9481',
     isDemoData: true,
-    notes: 'Nation’s oldest continuously operating platform carousel with brass ring game.'
+    partnerTier: 'standard',
+    notes: 'Nation’s oldest continuously operating platform carousel with candy counter.'
   },
   {
-    name: 'Cantinho Brasileiro & Island Grill',
+    name: 'Sabor da Ilha Brazilian Grill & Bakery',
     category: 'Brazilian Spots',
     categoryIcon: '🇧🇷',
     town: 'Vineyard Haven',
-    address: 'Main St, Vineyard Haven, MA 02568',
+    address: '42 Water St, Vineyard Haven, MA 02568',
     imageUrl: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80',
-    phone: '(508) 693-0000',
+    phone: '(508) 693-8821',
     isDemoData: true,
-    notes: 'Authentic Brazilian buffet by weight with picanha churrasco, açaí and coxinha.'
+    partnerTier: 'premium',
+    notes: 'Authentic Brazilian churrasco rodizio, pão de queijo quentinho, coxinha and açaí.'
   },
   {
     name: 'Back Door Donuts & Hot Night Bakery',
@@ -308,6 +324,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 693-1058',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'Legendary apple fritters and hot glazed donuts right out of the bakery oven.'
   },
   {
@@ -318,10 +335,11 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: 'Beach Rd, Oak Bluffs / Edgartown, MA',
     imageUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'free',
     notes: 'Gentle surf on Nantucket Sound and famous filming spot for the movie Jaws.'
   },
   {
-    name: 'The Black Dog Tavern & Pier',
+    name: 'The Black Dog Tavern & Harbor Pier',
     category: 'Lunch',
     categoryIcon: '🍽️',
     town: 'Vineyard Haven',
@@ -330,6 +348,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     phone: '(508) 693-9223',
     website: 'https://theblackdog.com',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Historic harbor landmark serving hearty New England clam chowder and coastal classics.'
   },
   {
@@ -341,17 +360,8 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1442512595331-e89e73853f31?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 693-8899',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Specialty pour-over coffees, egg sandwiches, and sunny sidewalk tables.'
-  },
-  {
-    name: 'West Chop Lighthouse & Sound Overlook',
-    category: 'Historic Place',
-    categoryIcon: '🏛️',
-    town: 'Vineyard Haven',
-    address: 'Franklin St, Vineyard Haven, MA 02568',
-    imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80',
-    isDemoData: true,
-    notes: 'Scenic drive to the tip of Tisbury overlooking Vineyard Sound and Cape Cod shipping channels.'
   },
   {
     name: 'Morning Glory Farm & Country Market',
@@ -362,18 +372,8 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 627-9003',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: '60-acre family farm producing sweet corn, homemade pies, farm cheeses, and fresh baked goods.'
-  },
-  {
-    name: 'Polly Hill Arboretum & Native Woods',
-    category: 'Outdoor & Hiking',
-    categoryIcon: '🌲',
-    town: 'West Tisbury',
-    address: '809 State Rd, West Tisbury, MA 02575',
-    imageUrl: 'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=600&q=80',
-    website: 'https://pollyhillarboretum.org',
-    isDemoData: true,
-    notes: 'Peaceful botanical gardens, centuries-old stone walls, and rare weeping trees.'
   },
   {
     name: '7a Foods & Farmhouse Sandwiches',
@@ -384,6 +384,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 693-4636',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Famous Liz Lemon sandwich, house-baked pastries, and fresh island greens.'
   },
   {
@@ -395,6 +396,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1559742811-82286364ceaf?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 645-2680',
     isDemoData: true,
+    partnerTier: 'premium',
     notes: 'Freshly shucked oysters, steamed lobster dinners, and eating on the harbor dock at sunset.'
   },
   {
@@ -405,6 +407,7 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     address: '7 State Rd, Chilmark, MA 02535',
     imageUrl: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Island gathering porch for iced coffee, breakfast burritos, and local conversation.'
   },
   {
@@ -416,21 +419,35 @@ export const SAMPLE_STOP_CATALOG: Omit<TripStop, 'id' | 'time' | 'isCompleted'>[
     imageUrl: 'https://images.unsplash.com/photo-1544644181-1484b3fdfc62?auto=format&fit=crop&w=600&q=80',
     phone: '(508) 645-3867',
     isDemoData: true,
+    partnerTier: 'standard',
     notes: 'Perched high above the cliffs with ocean vistas toward the Elizabeth Islands.'
   },
   {
-    name: 'Gay Head Lighthouse & Wampanoag Artisan Stalls',
-    category: 'Historic Place',
-    categoryIcon: '🏛️',
-    town: 'Aquinnah',
-    address: '31 Lighthouse Rd, Aquinnah, MA 02535',
-    imageUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80',
+    name: 'Katama General Store & Gourmet Deli',
+    category: 'Shopping & Deli',
+    categoryIcon: '🥪',
+    town: 'Katama (Edgartown)',
+    address: '170 Katama Rd, Edgartown, MA 02539',
+    imageUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=600&q=80',
     isDemoData: true,
-    notes: 'Historic 1856 beacon, tribal wampum jewelry, and breathtaking cliffs.'
+    partnerTier: 'standard',
+    notes: 'Artisan sandwiches, beach picnic packs, craft beer and outdoor lawn games.'
+  },
+  {
+    name: 'Oak Bluffs Marina Bike & Kayak Adventures',
+    category: 'Water Activities',
+    categoryIcon: '⛵',
+    town: 'Oak Bluffs',
+    address: 'Oak Bluffs Harbor, Oak Bluffs, MA 02557',
+    imageUrl: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=600&q=80',
+    isDemoData: true,
+    partnerTier: 'standard',
+    notes: 'Paddleboards, tandem kayaks and cruisers to explore the calm harbor waters.'
   }
 ];
 
 export interface SuggestedPlaceItem extends Omit<TripStop, 'id' | 'time' | 'isCompleted'> {
+  partnerTier?: 'premium' | 'standard' | 'free';
   drivingInfo: DrivingRouteInfo;
   drivingMinutes: number;
   drivingMiles: number;
@@ -438,6 +455,67 @@ export interface SuggestedPlaceItem extends Omit<TripStop, 'id' | 'time' | 'isCo
 }
 
 export type StopSuggestion = SuggestedPlaceItem;
+
+// Get Partner Businesses by tier ('premium' | 'standard') sorted geographically along the route
+export function getPartnerBusinessesOnRoute(
+  currentTown: string,
+  tier: 'premium' | 'standard',
+  categoryFilter: string = 'all',
+  limit?: number
+): SuggestedPlaceItem[] {
+  const normalizedCurrent = normalizeTownKey(currentTown);
+
+  const candidates = SAMPLE_STOP_CATALOG.filter((item) => {
+    // Only return matching partner tier — free tier is excluded
+    if (item.partnerTier !== tier) return false;
+
+    if (!categoryFilter || categoryFilter === 'all') return true;
+
+    const cat = item.category.toLowerCase();
+    const target = categoryFilter.toLowerCase();
+
+    if (target.includes('coffee') || target.includes('bakery')) {
+      return cat.includes('coffee') || cat.includes('bakery');
+    }
+    if (target.includes('restaurant') || target.includes('lunch') || target.includes('dinner')) {
+      return cat.includes('restaurant') || cat.includes('lunch') || cat.includes('dinner') || cat.includes('dining');
+    }
+    if (target.includes('ice_cream') || target.includes('dessert') || target.includes('icecream')) {
+      return cat.includes('ice cream') || cat.includes('dessert') || cat.includes('bakery');
+    }
+    if (target.includes('brazilian')) {
+      return cat.includes('brazilian') || item.name.toLowerCase().includes('brasileiro') || (item.notes && item.notes.toLowerCase().includes('brazilian'));
+    }
+    if (target.includes('shopping')) {
+      return cat.includes('shopping') || cat.includes('store') || cat.includes('market') || cat.includes('deli');
+    }
+    if (target.includes('water') || target.includes('activity')) {
+      return cat.includes('water') || cat.includes('activity') || cat.includes('carousel');
+    }
+
+    return true;
+  });
+
+  const enriched: SuggestedPlaceItem[] = candidates.map((item) => {
+    const drivingInfo = getDrivingRouteInfo(normalizedCurrent, item.town);
+    return {
+      ...item,
+      drivingInfo,
+      drivingMinutes: drivingInfo.minutes,
+      drivingMiles: drivingInfo.miles,
+      road: drivingInfo.road
+    };
+  });
+
+  // Sort: closest driving minutes first along the route
+  enriched.sort((a, b) => a.drivingInfo.minutes - b.drivingInfo.minutes);
+
+  if (limit && limit > 0) {
+    return enriched.slice(0, limit);
+  }
+
+  return enriched;
+}
 
 // Function to find next stops sorted by driving proximity to current location
 export function getSuggestedNextStops(
@@ -516,7 +594,7 @@ export function getSuggestedNextStops(
 export const DEFAULT_SAVED_TRIPS: TripPlan[] = [
   {
     id: 'demo-saturday-trip',
-    title: 'Saturday — Martha’s Vineyard',
+    title: 'My Route',
     dateSubtitle: 'Full Day Classic Exploration • Edgartown & Oak Bluffs',
     interests: ['coffee_bakeries', 'historic_places', 'restaurants', 'beaches', 'ice_cream_desserts'],
     towns: ['oak-bluffs', 'edgartown'],

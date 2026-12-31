@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   User, 
@@ -17,11 +17,16 @@ import {
   Play,
   Trash2,
   Plus,
-  Clock
+  Clock,
+  Smartphone,
+  Share2,
+  PlusSquare,
+  X
 } from 'lucide-react';
 import { UserRole } from '../types';
 
 export const ProfileView: React.FC = () => {
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const { 
     userRole, 
     setUserRole, 
@@ -236,7 +241,25 @@ export const ProfileView: React.FC = () => {
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-xs sm:text-sm text-slate-900 truncate">
-                          {trip.title}
+                          {(() => {
+                            const raw = trip.title?.trim() || '';
+                            const lower = raw.toLowerCase();
+                            if (
+                              lower.includes('monday') ||
+                              lower.includes('tuesday') ||
+                              lower.includes('wednesday') ||
+                              lower.includes('thursday') ||
+                              lower.includes('friday') ||
+                              lower.includes('saturday') ||
+                              lower.includes('sunday') ||
+                              lower === 'my mv trip' ||
+                              lower.includes('martha’s vineyard') ||
+                              lower.includes('marthas vineyard')
+                            ) {
+                              return language === 'PT' ? 'Meu Roteiro' : 'My Route';
+                            }
+                            return raw || (language === 'PT' ? 'Meu Roteiro' : 'My Route');
+                          })()}
                         </span>
                         {trip.status === 'in_progress' && (
                           <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
@@ -365,11 +388,39 @@ export const ProfileView: React.FC = () => {
                 <div className="text-[11px] text-slate-500">
                   {language === 'PT' 
                     ? 'Pedir corrida ou ver modelo para motoristas parceiros' 
-                    : 'Get a ride or explore 100% fare driver partnership'}
+                    : 'Get a ride or explore driver partnership'}
                 </div>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
+          </button>
+
+          {/* Install on iPhone & Android Action */}
+          <button
+            type="button"
+            id="btn-install-guide"
+            onClick={() => setShowInstallGuide(true)}
+            className="p-4 rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 to-indigo-50/40 hover:border-sky-400 text-left transition-all flex items-center justify-between group sm:col-span-2 shadow-xs"
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-[#0284C7] text-white shadow-xs">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-bold text-xs sm:text-sm text-slate-900 flex items-center gap-2">
+                  <span>📱 {language === 'PT' ? 'Instalar App no iPhone & Celular' : 'Install App on iPhone & Mobile'}</span>
+                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full">
+                    PWA Ready
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 font-medium mt-0.5">
+                  {language === 'PT'
+                    ? 'Fixe na tela inicial para abrir em tela cheia e ter acesso rápido como app nativo.'
+                    : 'Add to home screen to launch in full screen with native app performance.'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-sky-600 group-hover:translate-x-1 transition-transform" />
           </button>
         </div>
       </div>
@@ -390,6 +441,99 @@ export const ProfileView: React.FC = () => {
           <span className="text-sky-300 font-semibold">{t.chappyTag}</span>
         </div>
       </div>
+
+      {/* INSTALL GUIDE MODAL */}
+      {showInstallGuide && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 border border-slate-200 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#0284C7] text-white flex items-center justify-center">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 font-['Plus_Jakarta_Sans']">
+                    {language === 'PT' ? 'Como Instalar no iPhone (iOS)' : 'How to Install on iPhone (iOS)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {language === 'PT' ? 'Fácil em 3 passos sem precisar de App Store' : 'Quick 3-step setup via Safari'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-slate-700">
+              {/* Step 1 */}
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className="w-6 h-6 rounded-full bg-sky-100 text-[#0284C7] font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </div>
+                <div>
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <span>{language === 'PT' ? 'Abra no Safari' : 'Open in Safari'}</span>
+                    <Share2 className="w-3.5 h-3.5 text-sky-600 inline" />
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {language === 'PT'
+                      ? 'Abra este link no navegador Safari do seu iPhone e toque no botão Compartilhar (o ícone de quadrado com uma seta para cima).'
+                      : 'Open this link in Safari on your iPhone and tap the Share button (square with an arrow pointing up at the bottom).'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 2 */}
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className="w-6 h-6 rounded-full bg-sky-100 text-[#0284C7] font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </div>
+                <div>
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <span>{language === 'PT' ? 'Adicionar à Tela de Início' : 'Add to Home Screen'}</span>
+                    <PlusSquare className="w-3.5 h-3.5 text-emerald-600 inline" />
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {language === 'PT'
+                      ? 'Role um pouco para baixo no menu e selecione a opção "Adicionar à Tela de Início" (Add to Home Screen).'
+                      : 'Scroll down the menu list and tap "Add to Home Screen".'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Step 3 */}
+              <div className="flex items-start gap-3 p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+                <div className="w-6 h-6 rounded-full bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
+                  3
+                </div>
+                <div>
+                  <div className="font-bold text-emerald-950">
+                    {language === 'PT' ? 'Pronto! Abra o ícone do MV LOCALS' : 'Done! Launch MV LOCALS Icon'}
+                  </div>
+                  <div className="text-[11px] text-emerald-800 mt-0.5">
+                    {language === 'PT'
+                      ? 'Toque em "Adicionar" no topo direito. O ícone oficial do MV LOCALS aparecerá na tela do seu iPhone e abrirá em tela cheia como um app nativo.'
+                      : 'Tap "Add" in the top right. The MV LOCALS icon will appear on your iPhone home screen and launch in full-screen standalone mode.'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-colors"
+            >
+              {language === 'PT' ? 'Entendi, fechar' : 'Got it, close'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

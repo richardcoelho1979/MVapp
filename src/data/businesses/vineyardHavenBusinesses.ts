@@ -117,7 +117,7 @@ export const VINEYARD_HAVEN_BUSINESSES: Business[] = [
     },
     seasonalSchedule: {
       isSeasonal: false,
-      offSeasonNote: 'Aberto o ano todo atendendo a comunidade brasileira e moradores da ilha.',
+      offSeasonNote: 'Open year-round serving the Brazilian community and island residents.',
       offSeasonNotePt: 'Aberto os 365 dias do ano com carnes frescas e promoções de churrasco.'
     },
     photos: [

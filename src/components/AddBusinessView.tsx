@@ -263,7 +263,7 @@ export const AddBusinessView: React.FC = () => {
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#0284C7]"
               >
-                {CATEGORIES.flatMap(c => c.subcategories).map((subcat) => (
+                {Array.from(new Set(CATEGORIES.flatMap(c => c.subcategories))).sort().map((subcat) => (
                   <option key={subcat} value={subcat}>
                     {subcat}
                   </option>

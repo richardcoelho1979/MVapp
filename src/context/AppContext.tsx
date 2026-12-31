@@ -86,7 +86,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(LOCAL_STORAGE_KEY_LANG, lang);
   };
 
-  const t = (translations as any)[language] || translations['EN'];
+  const t = useMemo(() => {
+    const selectedDict = (translations as any)[language] || {};
+    return {
+      ...translations.EN,
+      ...selectedDict
+    } as typeof translations['EN'];
+  }, [language]);
 
   // Navigation & view
   const [activeTab, setActiveTabState] = useState<ActiveTab>('home');

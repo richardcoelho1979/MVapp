@@ -550,7 +550,7 @@ export const BusinessProfileView: React.FC = () => {
               {/* Interactive Mini Google Map */}
               <div className="pt-2 border-t border-slate-100">
                 <div className="h-44 w-full rounded-2xl overflow-hidden border border-slate-200 relative bg-slate-100 shadow-inner">
-                  <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyDGyJa6IfmcqWR3fwcU2HePn3OBCzbn5_8'} libraries={['marker']}>
+                  <APIProvider apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''} libraries={['marker']}>
                     <Map
                       center={getBusinessCoordinates(business)}
                       zoom={14}

@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
-  PlusCircle, 
   ShieldAlert, 
   Heart, 
   Languages, 
@@ -230,17 +229,6 @@ export const Header: React.FC = () => {
               </div>
             )}
           </div>
-
-          {/* Quick Add Business (desktop & tablet) */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('add-business')}
-            id="header-add-business-btn"
-            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-full transition-all shadow-xs cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-sky-400" />
-            <span>{t.navAddBusiness}</span>
-          </button>
 
           {/* Admin badge if pending submissions or role is admin */}
           {(pendingCount > 0 || userRole === 'admin') && (
